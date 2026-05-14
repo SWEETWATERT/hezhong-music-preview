@@ -9,7 +9,7 @@ export default function Home() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [userRole, setUserRole] = useState("judge");
   const [currentSong, setCurrentSong] = useState<any>(null);
-  const [score, setScore] = useState(0);
+  const [score, setScore] = useState<number | string>(0);
   const [comment, setComment] = useState("");
 
   // Mock data
@@ -351,20 +351,45 @@ export default function Home() {
               {/* 评分区域 */}
               <div className="bg-gray-50 rounded-lg p-6 border border-gray-200">
                 <h3 className="text-gray-900 font-semibold mb-4">我的评分</h3>
-                <div className="flex gap-2 mb-6">
-                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((num) => (
-                    <button
-                      key={num}
-                      onClick={() => setScore(num)}
-                      className={`w-10 h-10 rounded font-semibold transition-all ${
-                        score === num
-                          ? "bg-blue-600 text-white scale-110"
-                          : "bg-white border border-gray-300 text-gray-700 hover:border-blue-300"
-                      }`}
-                    >
-                      {num}
-                    </button>
-                  ))}
+                
+                {/* 80分以下选项 */}
+                <div className="mb-6">
+                  <label className="flex items-center gap-3 p-4 rounded-lg border-2 cursor-pointer transition-all" 
+                    style={{
+                      borderColor: score === 'below80' ? '#2563eb' : '#e5e7eb',
+                      backgroundColor: score === 'below80' ? '#eff6ff' : '#ffffff'
+                    }}
+                    onClick={() => setScore('below80')}
+                  >
+                    <input
+                      type="radio"
+                      name="score-group"
+                      checked={score === 'below80'}
+                      onChange={() => setScore('below80')}
+                      className="w-5 h-5 cursor-pointer"
+                    />
+                    <span className="text-gray-900 font-medium">80分以下</span>
+                  </label>
+                </div>
+
+                {/* 81-100分选项 */}
+                <div className="mb-6">
+                  <p className="text-sm text-gray-700 mb-3">81-100分</p>
+                  <div className="grid grid-cols-5 gap-2">
+                    {Array.from({ length: 20 }, (_, i) => 81 + i).map((num) => (
+                      <button
+                        key={num}
+                        onClick={() => setScore(num)}
+                        className={`py-2 px-1 rounded font-semibold text-sm transition-all ${
+                          score === num
+                            ? "bg-blue-600 text-white scale-105 shadow-md"
+                            : "bg-white border border-gray-300 text-gray-700 hover:border-blue-400"
+                        }`}
+                      >
+                        {num}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="mb-4">
@@ -380,6 +405,15 @@ export default function Home() {
                   />
                 </div>
 
+                <div className="text-sm text-gray-600 mb-4">
+                  {score === 'below80' ? (
+                    <span>已选择：80分以下</span>
+                  ) : typeof score === 'number' ? (
+                    <span>已选择：{score}分</span>
+                  ) : (
+                    <span>请选择评分</span>
+                  )}
+                </div>
                 <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
                   <Star className="w-4 h-4 mr-2" />
                   提交评分
