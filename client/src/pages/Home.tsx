@@ -14,6 +14,55 @@ export default function Home() {
   const [userName, setUserName] = useState("");
   const [userAvatar, setUserAvatar] = useState("");
   const [adminPassword, setAdminPassword] = useState("admin123");
+  const [selectedHistoryPeriod, setSelectedHistoryPeriod] = useState<any>(null);
+
+  // 历史评选数据
+  const historyPeriods = [
+    {
+      id: 1,
+      title: "2026年5月评选",
+      month: "2026-05",
+      startDate: "2026-05-01",
+      endDate: "2026-05-31",
+      status: "进行中",
+      songCount: 3,
+      participantCount: 5,
+      createdAt: "2026-05-01",
+    },
+    {
+      id: 2,
+      title: "2026年4月评选",
+      month: "2026-04",
+      startDate: "2026-04-01",
+      endDate: "2026-04-30",
+      status: "已完成",
+      songCount: 5,
+      participantCount: 8,
+      createdAt: "2026-04-01",
+    },
+    {
+      id: 3,
+      title: "2026年3月评选",
+      month: "2026-03",
+      startDate: "2026-03-01",
+      endDate: "2026-03-31",
+      status: "已完成",
+      songCount: 4,
+      participantCount: 6,
+      createdAt: "2026-03-01",
+    },
+    {
+      id: 4,
+      title: "2026年2月评选",
+      month: "2026-02",
+      startDate: "2026-02-01",
+      endDate: "2026-02-28",
+      status: "已完成",
+      songCount: 3,
+      participantCount: 5,
+      createdAt: "2026-02-01",
+    },
+  ];
 
   // Mock data
   const mockSongs = [
@@ -58,6 +107,17 @@ export default function Home() {
       ...song,
       rank: idx + 1,
     }));
+
+  // 历史评选排行榜（模拟数据）
+  const getHistoryRanking = (periodId: number) => {
+    // 这里可以根据 periodId 返回不同的历史数据
+    return ranking.slice(0, 3).map((song, idx) => ({
+      ...song,
+      averageScore: (9.0 - idx * 0.3),
+      totalScore: Math.floor((9.0 - idx * 0.3) * 5),
+      scoreCount: 5 - idx,
+    }));
+  };
 
   // 登录页面
   const LoginPage = () => {
@@ -265,6 +325,23 @@ export default function Home() {
           </Card>
 
           {/* 管理后台 */}
+          {/* 历史评选 */}
+          <Card
+            onClick={() => setCurrentPage("history")}
+            className="bg-white border border-gray-200 hover:border-blue-400 hover:shadow-xl cursor-pointer transition-all duration-300 hover:scale-105 group"
+          >
+            <div className="p-8">
+              <div className="w-12 h-12 rounded-lg bg-blue-100 flex items-center justify-center mb-4 group-hover:bg-blue-200 transition-colors">
+                <BarChart3 className="w-6 h-6 text-blue-600" />
+              </div>
+              <h3 className="text-lg font-semibold text-gray-900 mb-2">历史评选</h3>
+              <p className="text-gray-600 text-sm mb-6">查看往期评选记录</p>
+              <Button size="sm" className="w-full bg-blue-600 hover:bg-blue-700 text-white">
+                查看历史 →
+              </Button>
+            </div>
+          </Card>
+
           {userRole === "admin" && (
             <Card
               onClick={() => setCurrentPage("admin")}
@@ -849,6 +926,180 @@ export default function Home() {
     </div>
   );
 
+  // 历史评选页
+  const HistoryPage = () => (
+    <div className="min-h-screen bg-white">
+      <div className="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm">
+        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+          <Button
+            onClick={() => setCurrentPage("home")}
+            variant="ghost"
+            className="text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+          >
+            ← 返回首页
+          </Button>
+          <h1 className="text-xl font-bold text-gray-900">历史评选</h1>
+          <div className="w-20"></div>
+        </div>
+      </div>
+
+      <div className="max-w-6xl mx-auto px-4 py-8">
+        {selectedHistoryPeriod ? (
+          <div>
+            {/* 返回按钮 */}
+            <Button
+              onClick={() => setSelectedHistoryPeriod(null)}
+              variant="ghost"
+              className="mb-6 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+            >
+              ← 返回历史列表
+            </Button>
+
+            {/* 评选详情 */}
+            <Card className="bg-white border border-gray-200 p-8 shadow-lg mb-8">
+              <div className="flex items-center justify-between mb-6">
+                <div>
+                  <h2 className="text-3xl font-bold text-gray-900 mb-2">
+                    {selectedHistoryPeriod.title}
+                  </h2>
+                  <p className="text-gray-600">
+                    {selectedHistoryPeriod.startDate} 至 {selectedHistoryPeriod.endDate}
+                  </p>
+                </div>
+                <div className={`px-4 py-2 rounded-full font-semibold text-white ${
+                  selectedHistoryPeriod.status === "进行中" 
+                    ? "bg-green-500" 
+                    : "bg-gray-500"
+                }`}>
+                  {selectedHistoryPeriod.status}
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-4">
+                <div className="bg-blue-50 p-4 rounded-lg">
+                  <p className="text-gray-600 text-sm mb-1">参选歌曲</p>
+                  <p className="text-2xl font-bold text-blue-600">{selectedHistoryPeriod.songCount}</p>
+                </div>
+                <div className="bg-blue-50 p-4 rounded-lg">
+                  <p className="text-gray-600 text-sm mb-1">参评人数</p>
+                  <p className="text-2xl font-bold text-blue-600">{selectedHistoryPeriod.participantCount}</p>
+                </div>
+                <div className="bg-blue-50 p-4 rounded-lg">
+                  <p className="text-gray-600 text-sm mb-1">评选状态</p>
+                  <p className="text-lg font-bold text-blue-600">{selectedHistoryPeriod.status}</p>
+                </div>
+              </div>
+            </Card>
+
+            {/* 历史排行榜 */}
+            <Card className="bg-white border border-gray-200 overflow-hidden shadow-lg">
+              <div className="p-6 bg-gradient-to-r from-blue-50 to-white border-b border-gray-200">
+                <h3 className="text-lg font-bold text-gray-900">当期排行榜</h3>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr className="border-b border-gray-200 bg-gray-50">
+                      <th className="px-6 py-4 text-left text-sm font-bold text-gray-900">排名</th>
+                      <th className="px-6 py-4 text-left text-sm font-bold text-gray-900">歌曲</th>
+                      <th className="px-6 py-4 text-left text-sm font-bold text-gray-900">歌手</th>
+                      <th className="px-6 py-4 text-left text-sm font-bold text-gray-900">推荐人</th>
+                      <th className="px-6 py-4 text-center text-sm font-bold text-gray-900">平均分</th>
+                      <th className="px-6 py-4 text-center text-sm font-bold text-gray-900">总分</th>
+                      <th className="px-6 py-4 text-center text-sm font-bold text-gray-900">评分人数</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {getHistoryRanking(selectedHistoryPeriod.id).map((song) => (
+                      <tr
+                        key={song.id}
+                        className="border-b border-gray-200 hover:bg-blue-50 transition-colors"
+                      >
+                        <td className="px-6 py-4">
+                          <div className={`flex items-center justify-center w-8 h-8 rounded-full font-bold text-sm text-white ${
+                            song.rank === 1 
+                              ? "bg-yellow-400" 
+                              : song.rank === 2 
+                              ? "bg-gray-400" 
+                              : "bg-orange-400"
+                          }`}>
+                            {song.rank}
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 text-gray-900 font-semibold">{song.title}</td>
+                        <td className="px-6 py-4 text-gray-600">{song.artist}</td>
+                        <td className="px-6 py-4 text-gray-600">{song.recommender}</td>
+                        <td className="px-6 py-4 text-center">
+                          <span className="text-lg font-bold text-blue-600">
+                            {song.averageScore.toFixed(1)}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 text-center text-gray-700 font-medium">{song.totalScore}</td>
+                        <td className="px-6 py-4 text-center text-gray-700 font-medium">{song.scoreCount}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          </div>
+        ) : (
+          <div>
+            <h2 className="text-2xl font-bold text-gray-900 mb-6">往期评选记录</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {historyPeriods.map((period) => (
+                <Card
+                  key={period.id}
+                  onClick={() => setSelectedHistoryPeriod(period)}
+                  className="bg-white border border-gray-200 hover:border-blue-400 hover:shadow-lg cursor-pointer transition-all group"
+                >
+                  <div className="p-6">
+                    <div className="flex items-start justify-between mb-4">
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900 mb-1 group-hover:text-blue-600 transition-colors">
+                          {period.title}
+                        </h3>
+                        <p className="text-sm text-gray-600">
+                          {period.startDate} 至 {period.endDate}
+                        </p>
+                      </div>
+                      <span className={`px-3 py-1 rounded-full text-xs font-semibold text-white whitespace-nowrap ${
+                        period.status === "进行中" 
+                          ? "bg-green-500" 
+                          : "bg-gray-500"
+                      }`}>
+                        {period.status}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-4 pt-4 border-t border-gray-200">
+                      <div>
+                        <p className="text-xs text-gray-600 mb-1">参选歌曲</p>
+                        <p className="text-xl font-bold text-blue-600">{period.songCount}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-gray-600 mb-1">参评人数</p>
+                        <p className="text-xl font-bold text-blue-600">{period.participantCount}</p>
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      className="w-full mt-4 bg-blue-600 hover:bg-blue-700 text-white"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedHistoryPeriod(period);
+                      }}
+                    >
+                      查看详情 →
+                    </Button>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
   // 路由
   if (!isLoggedIn) {
     return <LoginPage />;
@@ -863,6 +1114,8 @@ export default function Home() {
       return <SongDetailPage />;
     case "ranking":
       return <RankingPage />;
+    case "history":
+      return <HistoryPage />;
     case "admin":
       return <AdminPage />;
     default:
