@@ -546,6 +546,9 @@ export default function Home() {
                   <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">
                     歌手
                   </th>
+                  <th className="px-6 py-4 text-left text-sm font-semibold text-gray-900">
+                    推荐人
+                  </th>
                   <th className="px-6 py-4 text-center text-sm font-semibold text-gray-900">
                     平均分
                   </th>
@@ -572,6 +575,7 @@ export default function Home() {
                       {song.title}
                     </td>
                     <td className="px-6 py-4 text-gray-600">{song.artist}</td>
+                    <td className="px-6 py-4 text-gray-600">{song.recommender}</td>
                     <td className="px-6 py-4 text-center">
                       <span className="text-lg font-bold text-blue-600">
                         {song.averageScore.toFixed(1)}
