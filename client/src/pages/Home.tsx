@@ -1,1124 +1,534 @@
+import { useAuth } from "@/_core/hooks/useAuth";
+import { getLoginUrl } from "@/const";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Music, BarChart3, Settings, LogOut, Play, Star, Trophy, Download, Upload } from "lucide-react";
-import { useState } from "react";
+import { toast } from "sonner";
+import {
+  Music, BarChart3, Settings, LogOut, Play, Pause, Star, Trophy,
+  Download, Upload, ChevronLeft, History, Plus, Check, Loader2
+} from "lucide-react";
+import { useState, useRef, useCallback } from "react";
+import { trpc } from "@/lib/trpc";
+
+type Page = "home" | "songs" | "song-detail" | "ranking" | "history" | "admin";
 
 export default function Home() {
-  const [currentPage, setCurrentPage] = useState("login");
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [userRole, setUserRole] = useState("judge");
-  const [currentSong, setCurrentSong] = useState<any>(null);
-  const [score, setScore] = useState<number | string>(0);
-  const [comment, setComment] = useState("");
-  const [userName, setUserName] = useState("");
-  const [userAvatar, setUserAvatar] = useState("");
-  const [adminPassword, setAdminPassword] = useState("admin123");
-  const [selectedHistoryPeriod, setSelectedHistoryPeriod] = useState<any>(null);
+  const { user, loading, isAuthenticated, logout } = useAuth();
+  const [currentPage, setCurrentPage] = useState<Page>("home");
+  const [selectedSongId, setSelectedSongId] = useState<number | null>(null);
+  const [selectedPeriodId, setSelectedPeriodId] = useState<number | null>(null);
+  const [selectedHistoryPeriodId, setSelectedHistoryPeriodId] = useState<number | null>(null);
 
-  // 历史评选数据
-  const historyPeriods = [
-    {
-      id: 1,
-      title: "2026年5月评选",
-      month: "2026-05",
-      startDate: "2026-05-01",
-      endDate: "2026-05-31",
-      status: "进行中",
-      songCount: 3,
-      participantCount: 5,
-      createdAt: "2026-05-01",
-    },
-    {
-      id: 2,
-      title: "2026年4月评选",
-      month: "2026-04",
-      startDate: "2026-04-01",
-      endDate: "2026-04-30",
-      status: "已完成",
-      songCount: 5,
-      participantCount: 8,
-      createdAt: "2026-04-01",
-    },
-    {
-      id: 3,
-      title: "2026年3月评选",
-      month: "2026-03",
-      startDate: "2026-03-01",
-      endDate: "2026-03-31",
-      status: "已完成",
-      songCount: 4,
-      participantCount: 6,
-      createdAt: "2026-03-01",
-    },
-    {
-      id: 4,
-      title: "2026年2月评选",
-      month: "2026-02",
-      startDate: "2026-02-01",
-      endDate: "2026-02-28",
-      status: "已完成",
-      songCount: 3,
-      participantCount: 5,
-      createdAt: "2026-02-01",
-    },
-  ];
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playingSongId, setPlayingSongId] = useState<number | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
 
-  // Mock data
-  const mockSongs = [
-    {
-      id: 1,
-      title: "夜空中最亮的星",
-      artist: "逃跑计划",
-      recommender: "张三",
-      style: "摇滚",
-      status: "未评分",
-      totalScore: 45,
-      scoreCount: 5,
-      averageScore: 9.0,
-    },
-    {
-      id: 2,
-      title: "光年之外",
-      artist: "邓紫棋",
-      recommender: "李四",
-      style: "流行",
-      status: "已评分",
-      totalScore: 48,
-      scoreCount: 5,
-      averageScore: 9.6,
-    },
-    {
-      id: 3,
-      title: "起风了",
-      artist: "买辣椒也用券",
-      recommender: "王五",
-      style: "民谣",
-      status: "未评分",
-      totalScore: 42,
-      scoreCount: 5,
-      averageScore: 8.4,
-    },
-  ];
+  const playAudio = useCallback((songId: number, audioUrl: string) => {
+    if (playingSongId === songId && isPlaying) {
+      audioRef.current?.pause();
+      setIsPlaying(false);
+      return;
+    }
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current.src = ""; }
+    const audio = new Audio(audioUrl);
+    audio.onended = () => { setIsPlaying(false); setPlayingSongId(null); };
+    audio.onerror = () => { toast.error("音频播放失败"); setIsPlaying(false); setPlayingSongId(null); };
+    audio.play().then(() => { audioRef.current = audio; setPlayingSongId(songId); setIsPlaying(true); }).catch(() => toast.error("音频播放失败"));
+  }, [playingSongId, isPlaying]);
 
-  const ranking = mockSongs
-    .sort((a, b) => b.averageScore - a.averageScore)
-    .map((song, idx) => ({
-      ...song,
-      rank: idx + 1,
-    }));
+  const stopAudio = useCallback(() => {
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current.src = ""; }
+    setPlayingSongId(null); setIsPlaying(false);
+  }, []);
 
-  // 历史评选排行榜（模拟数据）
-  const getHistoryRanking = (periodId: number) => {
-    // 这里可以根据 periodId 返回不同的历史数据
-    return ranking.slice(0, 3).map((song, idx) => ({
-      ...song,
-      averageScore: (9.0 - idx * 0.3),
-      totalScore: Math.floor((9.0 - idx * 0.3) * 5),
-      scoreCount: 5 - idx,
-    }));
-  };
+  if (loading) return (
+    <div className="min-h-screen bg-white flex items-center justify-center">
+      <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+    </div>
+  );
 
-  // 登录页面
-  const LoginPage = () => {
-    const [showPasswordInput, setShowPasswordInput] = useState(false);
-    const [tempPassword, setTempPassword] = useState("");
-    const [passwordError, setPasswordError] = useState("");
-
-    const handleWechatLogin = (role: "judge" | "admin") => {
-      if (role === "judge") {
-        setUserName("微信用户");
-        setUserAvatar("👤");
-        setShowPasswordInput(false);
-        setIsLoggedIn(true);
-        setUserRole("judge");
-        setCurrentPage("home");
-      } else {
-        setShowPasswordInput(true);
-      }
-    };
-
-    const handleAdminLogin = () => {
-      if (tempPassword === adminPassword) {
-        setUserName("管理员");
-        setUserAvatar("👨‍💼");
-        setIsLoggedIn(true);
-        setUserRole("admin");
-        setCurrentPage("admin");
-        setPasswordError("");
-      } else {
-        setPasswordError("密码错误，请重试");
-      }
-    };
-
-    return (
-      <div className="min-h-screen bg-gradient-to-b from-blue-50 to-white flex items-center justify-center p-4 relative overflow-hidden">
-        {/* 背景装饰 */}
-        <div className="absolute inset-0 opacity-10 pointer-events-none">
-          <div className="absolute top-0 right-0 w-96 h-96 bg-blue-200 rounded-full blur-3xl"></div>
-          <div className="absolute bottom-0 left-0 w-96 h-96 bg-blue-100 rounded-full blur-3xl"></div>
-        </div>
-
-        <Card className="w-full max-w-md bg-white border border-gray-200 shadow-2xl relative z-10">
-          <div className="p-8">
-            <div className="text-center mb-8">
-              <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-blue-100 mb-4 shadow-md">
-                <Music className="w-8 h-8 text-blue-600" />
-              </div>
-              <h1 className="text-3xl font-bold text-gray-900 mb-2">合众文化</h1>
-              <p className="text-gray-600 text-sm">歌曲评分系统</p>
-              <p className="text-gray-500 text-xs mt-2">以乐之名·评见价值</p>
-            </div>
-
-            {!showPasswordInput ? (
-              <div className="space-y-4">
-                <Button
-                  onClick={() => handleWechatLogin("judge")}
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium h-12 rounded-lg transition-all"
-                >
-                  <Music className="w-4 h-4 mr-2" />
-                  微信登录（评委）
-                </Button>
-                <Button
-                  onClick={() => handleWechatLogin("admin")}
-                  variant="outline"
-                  className="w-full border-blue-600 text-blue-600 hover:bg-blue-50 font-medium h-12 rounded-lg"
-                >
-                  <Settings className="w-4 h-4 mr-2" />
-                  管理员登录
-                </Button>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-sm text-gray-700 mb-2 font-medium">
-                    管理员密码
-                  </label>
-                  <input
-                    type="password"
-                    value={tempPassword}
-                    onChange={(e) => {
-                      setTempPassword(e.target.value);
-                      setPasswordError("");
-                    }}
-                    placeholder="输入管理员密码"
-                    className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2 text-gray-900 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all"
-                  />
-                  {passwordError && (
-                    <p className="text-red-600 text-sm mt-2">{passwordError}</p>
-                  )}
-                </div>
-                <Button
-                  onClick={handleAdminLogin}
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium h-12 rounded-lg transition-all"
-                >
-                  登录
-                </Button>
-                <Button
-                  onClick={() => {
-                    setShowPasswordInput(false);
-                    setTempPassword("");
-                    setPasswordError("");
-                  }}
-                  variant="outline"
-                  className="w-full border-gray-300 text-gray-700 hover:bg-gray-50 font-medium h-12 rounded-lg"
-                >
-                  返回
-                </Button>
-              </div>
-            )}
-
-            <p className="text-xs text-gray-500 text-center mt-6 leading-relaxed">
-              这是 MVP 预览版本，评委可直接登录<br />
-              管理员默认密码：<span className="font-mono text-gray-700">admin123</span>
-            </p>
+  if (!isAuthenticated) return (
+    <div className="min-h-screen bg-gradient-to-b from-blue-50 to-white flex items-center justify-center p-4">
+      <Card className="w-full max-w-md bg-white border border-gray-200 shadow-2xl p-8">
+        <div className="text-center mb-8">
+          <div className="inline-flex items-center justify-center w-20 h-20 rounded-2xl bg-gradient-to-br from-blue-500 to-blue-600 mb-4 shadow-lg">
+            <Music className="w-10 h-10 text-white" />
           </div>
-        </Card>
+          <h1 className="text-3xl font-bold text-gray-900 mb-1">合众文化</h1>
+          <p className="text-gray-500 text-sm">歌曲评分系统</p>
+          <p className="text-gray-400 text-xs mt-1">以乐之名 · 评见价值</p>
+        </div>
+        <Button onClick={() => window.location.href = getLoginUrl()} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium h-12 rounded-xl">
+          <Music className="w-4 h-4 mr-2" /> 登录开始评分
+        </Button>
+        <p className="text-xs text-gray-400 text-center mt-4">使用 Manus 账号安全登录</p>
+      </Card>
+    </div>
+  );
+
+  const NavBar = ({ title, onBack }: { title: string; onBack?: () => void }) => (
+    <div className="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm">
+      <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          {onBack ? (
+            <Button onClick={() => { stopAudio(); onBack(); }} variant="ghost" className="text-blue-600 hover:text-blue-700 -ml-2">
+              <ChevronLeft className="w-5 h-5 mr-1" /> 返回
+            </Button>
+          ) : (
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center shadow">
+                <Music className="w-5 h-5 text-white" />
+              </div>
+              <div>
+                <h1 className="text-lg font-bold text-gray-900 leading-none">合众文化</h1>
+                <p className="text-xs text-gray-500 leading-none mt-0.5">{user?.name || "评委"}</p>
+              </div>
+            </div>
+          )}
+        </div>
+        {onBack && <h2 className="text-lg font-bold text-gray-900 absolute left-1/2 -translate-x-1/2">{title}</h2>}
+        <Button onClick={() => { stopAudio(); logout(); }} variant="ghost" size="sm" className="text-gray-500 hover:text-gray-700">
+          <LogOut className="w-4 h-4" />
+        </Button>
+      </div>
+    </div>
+  );
+
+  const HomePage = () => {
+    const { data: activePeriod, isLoading } = trpc.period.active.useQuery();
+    return (
+      <div className="min-h-screen bg-white">
+        <NavBar title="首页" />
+        <div className="relative h-52 bg-gradient-to-r from-blue-600 to-blue-400 overflow-hidden">
+          <div className="absolute inset-0 flex items-center justify-center">
+            <div className="text-center text-white px-4">
+              {isLoading ? <Loader2 className="w-8 h-8 animate-spin mx-auto" /> : activePeriod ? (
+                <>
+                  <div className="text-xs uppercase tracking-widest opacity-80 mb-2">当前评选</div>
+                  <h2 className="text-3xl font-bold mb-1">{activePeriod.title}</h2>
+                  <p className="text-sm opacity-80">{new Date(activePeriod.startDate).toLocaleDateString("zh-CN")} — {new Date(activePeriod.endDate).toLocaleDateString("zh-CN")}</p>
+                </>
+              ) : (
+                <><h2 className="text-3xl font-bold mb-2">合众文化</h2><p className="text-sm opacity-80">暂无进行中的评选</p></>
+              )}
+            </div>
+          </div>
+          <div className="absolute bottom-0 left-0 right-0 h-8 bg-white" style={{ clipPath: "ellipse(55% 100% at 50% 100%)" }}></div>
+        </div>
+        <div className="max-w-6xl mx-auto px-4 py-8">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {[
+              { icon: Music, label: "待评分歌曲", desc: activePeriod ? "点击开始评分" : "暂无活跃评选", page: "songs" as Page, disabled: !activePeriod },
+              { icon: Trophy, label: "排行榜", desc: "查看实时排名", page: "ranking" as Page, disabled: !activePeriod },
+              { icon: History, label: "历史评选", desc: "查看往期记录", page: "history" as Page, disabled: false },
+            ].map(({ icon: Icon, label, desc, page, disabled }) => (
+              <Card key={page} onClick={() => {
+                if (disabled) { toast.info("暂无进行中的评选"); return; }
+                if (activePeriod && (page === "songs" || page === "ranking")) setSelectedPeriodId(activePeriod.id);
+                setCurrentPage(page);
+              }} className={`bg-white border border-gray-200 hover:border-blue-300 hover:shadow-lg cursor-pointer transition-all duration-200 hover:-translate-y-0.5 ${disabled ? "opacity-60" : ""}`}>
+                <div className="p-6">
+                  <div className="w-11 h-11 rounded-xl bg-blue-50 flex items-center justify-center mb-4">
+                    <Icon className="w-5 h-5 text-blue-600" />
+                  </div>
+                  <h3 className="text-base font-semibold text-gray-900 mb-1">{label}</h3>
+                  <p className="text-sm text-gray-500">{desc}</p>
+                </div>
+              </Card>
+            ))}
+            {user?.role === "admin" && (
+              <Card onClick={() => setCurrentPage("admin")} className="bg-white border border-gray-200 hover:border-gray-400 hover:shadow-lg cursor-pointer transition-all duration-200 hover:-translate-y-0.5">
+                <div className="p-6">
+                  <div className="w-11 h-11 rounded-xl bg-gray-100 flex items-center justify-center mb-4">
+                    <Settings className="w-5 h-5 text-gray-600" />
+                  </div>
+                  <h3 className="text-base font-semibold text-gray-900 mb-1">管理后台</h3>
+                  <p className="text-sm text-gray-500">上传歌曲、管理评选</p>
+                </div>
+              </Card>
+            )}
+          </div>
+        </div>
       </div>
     );
   };
 
-  // 首页
-  const HomePage = () => (
-    <div className="min-h-screen bg-white">
-      {/* Header */}
-      <div className="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm">
-        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center text-lg font-bold text-white shadow-md">
-              {userAvatar}
-            </div>
-            <div>
-              <h1 className="text-xl font-bold text-gray-900">合众文化</h1>
-              <p className="text-xs text-gray-600">{userName}</p>
-            </div>
-          </div>
-          <Button
-            onClick={() => {
-              setIsLoggedIn(false);
-              setCurrentPage("login");
-              setUserName("");
-              setUserAvatar("");
-            }}
-            variant="ghost"
-            size="sm"
-            className="text-gray-600 hover:text-gray-900 hover:bg-gray-100"
-          >
-            <LogOut className="w-4 h-4 mr-2" />
-            退出
-          </Button>
-        </div>
-      </div>
-
-      {/* Hero Banner */}
-      <div className="relative h-64 bg-gradient-to-r from-blue-600 to-blue-400 overflow-hidden">
-        <img
-          src="https://d2xsxph8kpxj0f.cloudfront.net/310519663437114596/DujWAN2hRcbRYsDBQdjKQc/hero-banner-music-5y3amtNQsBmqTJTBYH9E5j.webp"
-          alt="banner"
-          className="w-full h-full object-cover"
-        />
-        <div className="absolute inset-0 bg-black/20"></div>
-        <div className="absolute inset-0 flex items-center justify-center">
-          <div className="text-center text-white">
-            <h2 className="text-4xl font-bold mb-2">2026年5月评选</h2>
-            <p className="text-lg opacity-90">欢迎参与本月歌曲评分</p>
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-6xl mx-auto px-4 py-12">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {/* 待评分歌曲 */}
-          <Card
-            onClick={() => setCurrentPage("songs")}
-            className="bg-white border border-gray-200 hover:border-blue-400 hover:shadow-xl cursor-pointer transition-all duration-300 hover:scale-105 group"
-          >
-            <div className="p-8">
-              <div className="w-12 h-12 rounded-lg bg-blue-100 flex items-center justify-center mb-4 group-hover:bg-blue-200 transition-colors">
-                <Music className="w-6 h-6 text-blue-600" />
+  const SongsPage = () => {
+    const { data: songs, isLoading } = trpc.song.listByPeriod.useQuery({ periodId: selectedPeriodId! }, { enabled: !!selectedPeriodId });
+    return (
+      <div className="min-h-screen bg-white">
+        <NavBar title="歌曲列表" onBack={() => setCurrentPage("home")} />
+        <div className="max-w-4xl mx-auto px-4 py-6">
+          {isLoading ? <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-blue-600" /></div>
+          : !songs?.length ? <div className="text-center py-20 text-gray-500"><Music className="w-12 h-12 mx-auto mb-4 text-gray-300" /><p>本期暂无歌曲</p></div>
+          : <div className="space-y-3">{songs.map((song) => (
+            <Card key={song.id} className="bg-white border border-gray-200 hover:border-blue-300 hover:shadow-md cursor-pointer transition-all" onClick={() => { setSelectedSongId(song.id); setCurrentPage("song-detail"); }}>
+              <div className="p-5 flex items-center gap-4">
+                <div className="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center flex-shrink-0 overflow-hidden">
+                  {song.coverUrl ? <img src={song.coverUrl} alt="" className="w-full h-full object-cover" /> : <Music className="w-6 h-6 text-blue-400" />}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h3 className="font-semibold text-gray-900 truncate">{song.title}</h3>
+                  <p className="text-sm text-gray-500 truncate">{song.artistName} · {song.recommenderName} 推荐{song.style ? ` · ${song.style}` : ""}</p>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  {song.hasScored ? <span className="text-xs px-2.5 py-1 rounded-full bg-green-100 text-green-700 font-medium flex items-center gap-1"><Check className="w-3 h-3" />已评分</span>
+                  : <span className="text-xs px-2.5 py-1 rounded-full bg-yellow-100 text-yellow-700 font-medium">待评分</span>}
+                  {song.audioUrl && <Button size="sm" variant="outline" className="border-blue-200 text-blue-600 hover:bg-blue-50 h-8 w-8 p-0" onClick={(e) => { e.stopPropagation(); playAudio(song.id, song.audioUrl!); }}>
+                    {playingSongId === song.id && isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  </Button>}
+                </div>
               </div>
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">待评分歌曲</h3>
-              <p className="text-gray-600 text-sm mb-6">
-                共 {mockSongs.length} 首歌曲等待您的评分
-              </p>
-              <Button size="sm" className="w-full bg-blue-600 hover:bg-blue-700 text-white">
-                开始评分 →
-              </Button>
+            </Card>
+          ))}</div>}
+        </div>
+      </div>
+    );
+  };
+
+  const SongDetailPage = () => {
+    const { data: song, isLoading, refetch } = trpc.song.detail.useQuery({ id: selectedSongId! }, { enabled: !!selectedSongId });
+    const [scoreValue, setScoreValue] = useState<string>("");
+    const [comment, setComment] = useState("");
+    const submitMutation = trpc.score.submit.useMutation({
+      onSuccess: () => { toast.success("评分提交成功！"); refetch(); setScoreValue(""); setComment(""); },
+      onError: (err) => toast.error(err.message),
+    });
+    if (isLoading) return <div className="min-h-screen bg-white"><NavBar title="歌曲详情" onBack={() => setCurrentPage("songs")} /><div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-blue-600" /></div></div>;
+    if (!song) return null;
+    return (
+      <div className="min-h-screen bg-white">
+        <NavBar title="歌曲详情" onBack={() => setCurrentPage("songs")} />
+        <div className="max-w-3xl mx-auto px-4 py-6">
+          <Card className="bg-white border border-gray-200 overflow-hidden shadow-md p-6 md:p-8">
+            <div className="flex gap-5 mb-6">
+              <div className="w-24 h-24 rounded-2xl bg-blue-50 flex items-center justify-center flex-shrink-0 overflow-hidden">
+                {song.coverUrl ? <img src={song.coverUrl} alt="" className="w-full h-full object-cover" /> : <Music className="w-12 h-12 text-blue-300" />}
+              </div>
+              <div className="flex-1">
+                <h2 className="text-2xl font-bold text-gray-900 mb-1">{song.title}</h2>
+                <p className="text-blue-600 font-medium mb-2">{song.artistName}</p>
+                <p className="text-sm text-gray-500">推荐人：{song.recommenderName}{song.style ? ` · ${song.style}` : ""}</p>
+              </div>
             </div>
+            {song.audioUrl && (
+              <div className="mb-5 p-4 bg-blue-50 rounded-xl border border-blue-100 flex items-center justify-between">
+                <span className="text-sm text-gray-700 font-medium">试听歌曲</span>
+                <Button onClick={() => playAudio(song.id, song.audioUrl!)} className="bg-blue-600 hover:bg-blue-700 text-white h-9 px-4 rounded-lg">
+                  {playingSongId === song.id && isPlaying ? <><Pause className="w-4 h-4 mr-2" />暂停</> : <><Play className="w-4 h-4 mr-2" />播放</>}
+                </Button>
+              </div>
+            )}
+            <div className="grid grid-cols-3 gap-3 mb-6 p-4 bg-gray-50 rounded-xl">
+              <div className="text-center"><p className="text-2xl font-bold text-blue-600">{song.averageScore > 0 ? song.averageScore.toFixed(1) : "—"}</p><p className="text-xs text-gray-500 mt-1">平均分</p></div>
+              <div className="text-center border-x border-gray-200"><p className="text-2xl font-bold text-gray-700">{song.scoreCount}</p><p className="text-xs text-gray-500 mt-1">评分人数</p></div>
+              <div className="text-center"><p className="text-2xl font-bold text-gray-700">{song.totalScore > 0 ? song.totalScore.toFixed(0) : "—"}</p><p className="text-xs text-gray-500 mt-1">总分</p></div>
+            </div>
+            {song.myScore ? (
+              <div className="bg-green-50 border border-green-200 rounded-xl p-4 text-center">
+                <Check className="w-6 h-6 text-green-600 mx-auto mb-2" />
+                <p className="text-green-700 font-semibold">您已评分：{song.myScore.scoreValue === "below80" ? "80分以下" : `${song.myScore.scoreValue}分`}</p>
+                {song.myScore.comment && <p className="text-sm text-green-600 mt-1">"{song.myScore.comment}"</p>}
+              </div>
+            ) : (
+              <div className="bg-blue-50 rounded-xl p-6 border border-blue-100">
+                <h3 className="font-bold text-gray-900 mb-5 flex items-center gap-2"><Star className="w-5 h-5 text-blue-600" />我的评分</h3>
+                <label className={`flex items-center gap-3 p-4 rounded-xl border-2 cursor-pointer transition-all mb-3 ${scoreValue === "below80" ? "border-blue-500 bg-blue-100" : "border-gray-200 bg-white hover:border-blue-200"}`} onClick={() => setScoreValue("below80")}>
+                  <input type="radio" checked={scoreValue === "below80"} onChange={() => setScoreValue("below80")} className="accent-blue-600" />
+                  <span className="font-medium text-gray-900">80分以下</span>
+                </label>
+                <p className="text-sm text-gray-600 font-medium mb-3">81 - 100 分</p>
+                <div className="grid grid-cols-5 gap-2 mb-5">
+                  {Array.from({ length: 20 }, (_, i) => 81 + i).map((num) => (
+                    <button key={num} onClick={() => setScoreValue(String(num))} className={`py-2.5 rounded-lg font-bold text-sm transition-all ${scoreValue === String(num) ? "bg-blue-600 text-white shadow-md scale-105" : "bg-white border-2 border-gray-200 text-gray-700 hover:border-blue-300"}`}>{num}</button>
+                  ))}
+                </div>
+                <textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="评论（可选）..." className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-gray-900 placeholder-gray-400 focus:outline-none focus:border-blue-400 resize-none mb-4" rows={2} />
+                {scoreValue && <p className="text-sm text-blue-600 mb-3 font-medium">✓ 已选择：{scoreValue === "below80" ? "80分以下" : `${scoreValue}分`}</p>}
+                <Button onClick={() => { if (!scoreValue) { toast.warning("请先选择评分"); return; } submitMutation.mutate({ songId: song.id, periodId: song.periodId, scoreValue, comment }); }} disabled={!scoreValue || submitMutation.isPending} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 rounded-xl">
+                  {submitMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Star className="w-4 h-4 mr-2" />}提交评分
+                </Button>
+              </div>
+            )}
           </Card>
+        </div>
+      </div>
+    );
+  };
 
-          {/* 排行榜 */}
-          <Card
-            onClick={() => setCurrentPage("ranking")}
-            className="bg-white border border-gray-200 hover:border-blue-400 hover:shadow-xl cursor-pointer transition-all duration-300 hover:scale-105 group"
-          >
-            <div className="p-8">
-              <div className="w-12 h-12 rounded-lg bg-blue-100 flex items-center justify-center mb-4 group-hover:bg-blue-200 transition-colors">
-                <Trophy className="w-6 h-6 text-blue-600" />
-              </div>
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">排行榜</h3>
-              <p className="text-gray-600 text-sm mb-6">实时排名统计结果</p>
-              <Button size="sm" className="w-full bg-blue-600 hover:bg-blue-700 text-white">
-                查看排行 →
-              </Button>
+  const RankingPage = () => {
+    const { data: ranking, isLoading } = trpc.ranking.byPeriod.useQuery({ periodId: selectedPeriodId! }, { enabled: !!selectedPeriodId });
+    const medals = ["🥇", "🥈", "🥉"];
+    const medalBg = ["from-yellow-50 border-yellow-300", "from-gray-50 border-gray-300", "from-orange-50 border-orange-300"];
+    const rankBg = ["bg-yellow-400", "bg-gray-400", "bg-orange-400"];
+    return (
+      <div className="min-h-screen bg-white">
+        <NavBar title="排行榜" onBack={() => setCurrentPage("home")} />
+        <div className="max-w-4xl mx-auto px-4 py-6">
+          {isLoading ? <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-blue-600" /></div>
+          : !ranking?.length ? <div className="text-center py-20 text-gray-500"><Trophy className="w-12 h-12 mx-auto mb-4 text-gray-300" /><p>暂无评分数据</p></div>
+          : <>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+              {ranking.slice(0, 3).map((song, idx) => (
+                <div key={song.id} className={`rounded-2xl border-2 bg-gradient-to-b p-5 text-center ${medalBg[idx] || "from-blue-50 border-blue-200"} ${idx === 0 ? "md:scale-105 shadow-lg" : ""}`}>
+                  <div className="text-3xl mb-2">{medals[idx]}</div>
+                  <h3 className="font-bold text-gray-900 mb-1 truncate">{song.title}</h3>
+                  <p className="text-sm text-gray-500 mb-2 truncate">{song.artistName}</p>
+                  <p className="text-xs text-gray-400 mb-3">推荐人：{song.recommenderName}</p>
+                  <p className="text-3xl font-bold text-blue-600">{song.averageScore.toFixed(1)}</p>
+                  <p className="text-xs text-gray-500 mt-1">{song.scoreCount} 人评分</p>
+                </div>
+              ))}
             </div>
-          </Card>
-
-          {/* 管理后台 */}
-          {/* 历史评选 */}
-          <Card
-            onClick={() => setCurrentPage("history")}
-            className="bg-white border border-gray-200 hover:border-blue-400 hover:shadow-xl cursor-pointer transition-all duration-300 hover:scale-105 group"
-          >
-            <div className="p-8">
-              <div className="w-12 h-12 rounded-lg bg-blue-100 flex items-center justify-center mb-4 group-hover:bg-blue-200 transition-colors">
-                <BarChart3 className="w-6 h-6 text-blue-600" />
-              </div>
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">历史评选</h3>
-              <p className="text-gray-600 text-sm mb-6">查看往期评选记录</p>
-              <Button size="sm" className="w-full bg-blue-600 hover:bg-blue-700 text-white">
-                查看历史 →
-              </Button>
-            </div>
-          </Card>
-
-          {userRole === "admin" && (
-            <Card
-              onClick={() => setCurrentPage("admin")}
-              className="bg-white border border-gray-200 hover:border-blue-400 hover:shadow-xl cursor-pointer transition-all duration-300 hover:scale-105 group"
-            >
-              <div className="p-8">
-                <div className="w-12 h-12 rounded-lg bg-blue-100 flex items-center justify-center mb-4 group-hover:bg-blue-200 transition-colors">
-                  <Settings className="w-6 h-6 text-blue-600" />
-                </div>
-                <h3 className="text-lg font-semibold text-gray-900 mb-2">管理后台</h3>
-                <p className="text-gray-600 text-sm mb-6">上传歌曲、管理评选</p>
-                <Button size="sm" className="w-full bg-blue-600 hover:bg-blue-700 text-white">
-                  进入管理 →
-                </Button>
-              </div>
-            </Card>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-
-  // 歌曲列表页
-  const SongsPage = () => (
-    <div className="min-h-screen bg-white">
-      <div className="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm">
-        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
-          <Button
-            onClick={() => setCurrentPage("home")}
-            variant="ghost"
-            className="text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-          >
-            ← 返回首页
-          </Button>
-          <h1 className="text-xl font-bold text-gray-900">歌曲列表</h1>
-          <div className="w-20"></div>
-        </div>
-      </div>
-
-      <div className="max-w-6xl mx-auto px-4 py-8">
-        <div className="space-y-4">
-          {mockSongs.map((song) => (
-            <Card
-              key={song.id}
-              className="bg-white border border-gray-200 hover:border-blue-300 hover:shadow-md cursor-pointer transition-all"
-              onClick={() => {
-                setCurrentSong(song);
-                setCurrentPage("song-detail");
-              }}
-            >
-              <div className="p-6">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex-1">
-                    <h3 className="text-lg font-semibold text-gray-900 mb-1">
-                      {song.title}
-                    </h3>
-                    <p className="text-sm text-gray-600 mb-3">
-                      {song.artist} • {song.recommender} 推荐 • {song.style}
-                    </p>
-                    <div className="flex items-center gap-4">
-                      <span
-                        className={`text-xs px-3 py-1 rounded-full font-medium ${
-                          song.status === "已评分"
-                            ? "bg-green-100 text-green-700"
-                            : "bg-yellow-100 text-yellow-700"
-                        }`}
-                      >
-                        {song.status}
-                      </span>
-                      <span className="text-xs text-gray-600">
-                        平均分: {song.averageScore.toFixed(1)} 分 ({song.scoreCount}人评分)
-                      </span>
-                    </div>
-                  </div>
-                  <Button
-                    size="sm"
-                    className="bg-blue-600 hover:bg-blue-700 text-white whitespace-nowrap"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setCurrentSong(song);
-                      setCurrentPage("song-detail");
-                    }}
-                  >
-                    <Play className="w-4 h-4 mr-2" />
-                    试听评分
-                  </Button>
-                </div>
-              </div>
-            </Card>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-
-  // 歌曲详情页
-  const SongDetailPage = () => (
-    <div className="min-h-screen bg-white">
-      <div className="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm">
-        <div className="max-w-4xl mx-auto px-4 py-4">
-          <Button
-            onClick={() => setCurrentPage("songs")}
-            variant="ghost"
-            className="text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-          >
-            ← 返回列表
-          </Button>
-        </div>
-      </div>
-
-      <div className="max-w-4xl mx-auto px-4 py-8">
-        <Card className="bg-white border border-gray-200 overflow-hidden shadow-lg">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 p-8">
-            {/* 左侧封面 */}
-            <div className="flex flex-col items-center">
-              <div className="w-48 h-48 rounded-xl bg-gradient-to-br from-blue-100 to-blue-50 flex items-center justify-center mb-6 shadow-lg border border-gray-200 hover:shadow-xl transition-shadow">
-                <Music className="w-24 h-24 text-blue-300 opacity-50" />
-              </div>
-              <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white mb-3 h-11 rounded-lg">
-                <Play className="w-4 h-4 mr-2" />
-                播放试听
-              </Button>
-              <p className="text-xs text-gray-600 text-center">
-                点击播放试听歌曲
-              </p>
-            </div>
-
-            {/* 右侧信息 */}
-            <div className="md:col-span-2">
-              <h2 className="text-3xl font-bold text-gray-900 mb-2">
-                {currentSong?.title}
-              </h2>
-              <p className="text-lg text-blue-600 font-medium mb-8">
-                {currentSong?.artist}
-              </p>
-
-              <div className="space-y-4 mb-8 pb-8 border-b border-gray-200">
-                <div className="flex justify-between items-center">
-                  <span className="text-gray-600 font-medium">推荐人:</span>
-                  <span className="text-gray-900 font-semibold">{currentSong?.recommender}</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-gray-600 font-medium">风格:</span>
-                  <span className="text-gray-900 font-semibold">{currentSong?.style}</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-gray-600 font-medium">平均分:</span>
-                  <span className="text-2xl font-bold text-blue-600">
-                    {currentSong?.averageScore.toFixed(1)} 分
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-gray-600 font-medium">评分人数:</span>
-                  <span className="text-gray-900 font-semibold">{currentSong?.scoreCount} 人</span>
-                </div>
-              </div>
-
-              {/* 评分区域 */}
-              <div className="bg-gradient-to-br from-blue-50 to-white rounded-xl p-6 border border-blue-200">
-                <h3 className="text-gray-900 font-bold mb-6 text-lg">我的评分</h3>
-                
-                {/* 80分以下选项 */}
-                <div className="mb-8">
-                  <label 
-                    className="flex items-center gap-3 p-4 rounded-lg border-2 cursor-pointer transition-all hover:bg-blue-50" 
-                    style={{
-                      borderColor: score === 'below80' ? '#2563eb' : '#e5e7eb',
-                      backgroundColor: score === 'below80' ? '#eff6ff' : '#ffffff'
-                    }}
-                    onClick={() => setScore('below80')}
-                  >
-                    <input
-                      type="radio"
-                      name="score-group"
-                      checked={score === 'below80'}
-                      onChange={() => setScore('below80')}
-                      className="w-5 h-5 cursor-pointer accent-blue-600"
-                    />
-                    <span className="text-gray-900 font-semibold">80分以下</span>
-                  </label>
-                </div>
-
-                {/* 81-100分选项 */}
-                <div className="mb-8">
-                  <p className="text-sm text-gray-700 mb-4 font-semibold">81-100分</p>
-                  <div className="grid grid-cols-5 gap-2">
-                    {Array.from({ length: 20 }, (_, i) => 81 + i).map((num) => (
-                      <button
-                        key={num}
-                        onClick={() => setScore(num)}
-                        className={`py-3 px-2 rounded-lg font-bold text-sm transition-all ${
-                          score === num
-                            ? "bg-blue-600 text-white scale-105 shadow-lg"
-                            : "bg-white border-2 border-gray-300 text-gray-700 hover:border-blue-400 hover:bg-blue-50"
-                        }`}
-                      >
-                        {num}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="mb-6">
-                  <label className="block text-sm text-gray-700 mb-2 font-medium">
-                    评论（可选）
-                  </label>
-                  <textarea
-                    value={comment}
-                    onChange={(e) => setComment(e.target.value)}
-                    placeholder="分享你对这首歌的想法..."
-                    className="w-full bg-white border border-gray-300 rounded-lg px-4 py-3 text-gray-900 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all resize-none"
-                    rows={3}
-                  />
-                </div>
-
-                <div className="text-sm text-gray-600 mb-6 p-3 bg-white rounded-lg border border-gray-200">
-                  {score === 'below80' ? (
-                    <span className="font-medium">✓ 已选择：80分以下</span>
-                  ) : typeof score === 'number' ? (
-                    <span className="font-medium">✓ 已选择：{score}分</span>
-                  ) : (
-                    <span>请选择评分</span>
-                  )}
-                </div>
-                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold h-12 rounded-lg transition-all">
-                  <Star className="w-4 h-4 mr-2" />
-                  提交评分
-                </Button>
-              </div>
-            </div>
-          </div>
-        </Card>
-      </div>
-    </div>
-  );
-
-  // 排行榜页
-  const RankingPage = () => (
-    <div className="min-h-screen bg-white">
-      <div className="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm">
-        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
-          <Button
-            onClick={() => setCurrentPage("home")}
-            variant="ghost"
-            className="text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-          >
-            ← 返回首页
-          </Button>
-          <h1 className="text-xl font-bold text-gray-900">排行榜</h1>
-          <div className="w-20"></div>
-        </div>
-      </div>
-
-      <div className="max-w-6xl mx-auto px-4 py-8">
-        {/* 前三名特殊显示 */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
-          {ranking.slice(0, 3).map((song) => (
-            <div key={song.id} className="relative">
-              {song.rank === 1 && (
-                <div className="absolute -top-4 left-1/2 transform -translate-x-1/2 z-10">
-                  <div className="bg-yellow-400 text-white px-4 py-1 rounded-full text-sm font-bold shadow-lg">
-                    🏆 第一名
-                  </div>
-                </div>
-              )}
-              <Card className={`bg-white border-2 overflow-hidden transition-all ${
-                song.rank === 1 
-                  ? 'border-yellow-400 shadow-2xl scale-105' 
-                  : song.rank === 2 
-                  ? 'border-gray-400 shadow-lg' 
-                  : 'border-orange-400 shadow-lg'
-              }`}>
-                <div className={`p-6 text-center ${
-                  song.rank === 1 
-                    ? 'bg-gradient-to-b from-yellow-50 to-white' 
-                    : song.rank === 2 
-                    ? 'bg-gradient-to-b from-gray-50 to-white' 
-                    : 'bg-gradient-to-b from-orange-50 to-white'
-                }`}>
-                  <div className={`w-16 h-16 rounded-full mx-auto mb-4 flex items-center justify-center font-bold text-2xl text-white shadow-lg ${
-                    song.rank === 1 
-                      ? 'bg-yellow-400' 
-                      : song.rank === 2 
-                      ? 'bg-gray-400' 
-                      : 'bg-orange-400'
-                  }`}>
-                    {song.rank}
-                  </div>
-                  <h3 className="font-bold text-lg text-gray-900 mb-1">{song.title}</h3>
-                  <p className="text-sm text-gray-600 mb-4">{song.artist}</p>
-                  <div className="text-3xl font-bold text-blue-600 mb-2">
-                    {song.averageScore.toFixed(1)}
-                  </div>
-                  <p className="text-xs text-gray-600">
-                    {song.scoreCount} 人评分 • 总分 {song.totalScore}
-                  </p>
-                </div>
-              </Card>
-            </div>
-          ))}
-        </div>
-
-        {/* 完整排行表 */}
-        <Card className="bg-white border border-gray-200 overflow-hidden shadow-lg">
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-gray-200 bg-gradient-to-r from-blue-50 to-white">
-                  <th className="px-6 py-4 text-left text-sm font-bold text-gray-900">排名</th>
-                  <th className="px-6 py-4 text-left text-sm font-bold text-gray-900">歌曲</th>
-                  <th className="px-6 py-4 text-left text-sm font-bold text-gray-900">歌手</th>
-                  <th className="px-6 py-4 text-left text-sm font-bold text-gray-900">推荐人</th>
-                  <th className="px-6 py-4 text-center text-sm font-bold text-gray-900">平均分</th>
-                  <th className="px-6 py-4 text-center text-sm font-bold text-gray-900">总分</th>
-                  <th className="px-6 py-4 text-center text-sm font-bold text-gray-900">评分人数</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ranking.map((song) => (
-                  <tr
-                    key={song.id}
-                    className="border-b border-gray-200 hover:bg-blue-50 transition-colors"
-                  >
-                    <td className="px-6 py-4">
-                      <div className={`flex items-center justify-center w-8 h-8 rounded-full font-bold text-sm text-white ${
-                        song.rank === 1 
-                          ? 'bg-yellow-400' 
-                          : song.rank === 2 
-                          ? 'bg-gray-400' 
-                          : song.rank === 3 
-                          ? 'bg-orange-400' 
-                          : 'bg-blue-400'
-                      }`}>
-                        {song.rank}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 text-gray-900 font-semibold">{song.title}</td>
-                    <td className="px-6 py-4 text-gray-600">{song.artist}</td>
-                    <td className="px-6 py-4 text-gray-600">{song.recommender}</td>
-                    <td className="px-6 py-4 text-center">
-                      <span className="text-lg font-bold text-blue-600">
-                        {song.averageScore.toFixed(1)}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-center text-gray-700 font-medium">{song.totalScore}</td>
-                    <td className="px-6 py-4 text-center text-gray-700 font-medium">{song.scoreCount}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      </div>
-    </div>
-  );
-
-  // 管理后台页
-  const AdminPage = () => (
-    <div className="min-h-screen bg-white">
-      <div className="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm">
-        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
-          <Button
-            onClick={() => setCurrentPage("home")}
-            variant="ghost"
-            className="text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-          >
-            ← 返回首页
-          </Button>
-          <h1 className="text-xl font-bold text-gray-900">管理后台</h1>
-          <Button
-            onClick={() => setIsLoggedIn(false)}
-            variant="ghost"
-            size="sm"
-            className="text-gray-600 hover:text-gray-900 hover:bg-gray-100"
-          >
-            <LogOut className="w-4 h-4 mr-2" />
-            退出
-          </Button>
-        </div>
-      </div>
-
-      <div className="max-w-6xl mx-auto px-4 py-8">
-        <Tabs defaultValue="songs" className="w-full">
-          <TabsList className="grid w-full grid-cols-4 bg-gray-100 border border-gray-200 rounded-lg p-1">
-            <TabsTrigger value="songs" className="rounded data-[state=active]:bg-white data-[state=active]:text-blue-600 data-[state=active]:shadow-sm">
-              管理歌曲
-            </TabsTrigger>
-            <TabsTrigger value="period" className="rounded data-[state=active]:bg-white data-[state=active]:text-blue-600 data-[state=active]:shadow-sm">
-              创建评选
-            </TabsTrigger>
-            <TabsTrigger value="export" className="rounded data-[state=active]:bg-white data-[state=active]:text-blue-600 data-[state=active]:shadow-sm">
-              导出数据
-            </TabsTrigger>
-            <TabsTrigger value="password" className="rounded data-[state=active]:bg-white data-[state=active]:text-blue-600 data-[state=active]:shadow-sm">
-              修改密码
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="songs" className="mt-6">
-            <Card className="bg-white border border-gray-200 p-8 shadow-lg">
-              <h3 className="text-lg font-bold text-gray-900 mb-6">上传歌曲</h3>
-              <div className="space-y-5">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    歌曲名称 <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="输入歌曲名称"
-                    className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2 text-gray-900 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      歌手/DJ <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="输入歌手名称"
-                      className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2 text-gray-900 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      推荐人 <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="输入推荐人名称"
-                      className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2 text-gray-900 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    上传音频文件 <span className="text-red-500">*</span>
-                  </label>
-                  <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center hover:border-blue-400 hover:bg-blue-50 cursor-pointer transition-all">
-                    <Music className="w-8 h-8 text-gray-400 mx-auto mb-2" />
-                    <p className="text-sm text-gray-600 font-medium">
-                      点击或拖拽上传音频文件
-                    </p>
-                    <p className="text-xs text-gray-500 mt-1">支持 MP3, WAV 等格式</p>
-                  </div>
-                </div>
-                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 rounded-lg transition-all">
-                  <Upload className="w-4 h-4 mr-2" />
-                  上传歌曲
-                </Button>
-              </div>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="period" className="mt-6">
-            <Card className="bg-white border border-gray-200 p-8 shadow-lg">
-              <h3 className="text-lg font-bold text-gray-900 mb-6">创建新评选</h3>
-              <div className="space-y-5">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    评选名称 <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="例如：2026年5月评选"
-                    className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2 text-gray-900 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      开始时间 <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="datetime-local"
-                      className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2 text-gray-900 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      结束时间 <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="datetime-local"
-                      className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2 text-gray-900 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all"
-                    />
-                  </div>
-                </div>
-                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 rounded-lg transition-all">
-                  创建评选
-                </Button>
-              </div>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="export" className="mt-6">
-            <Card className="bg-white border border-gray-200 p-8 shadow-lg">
-              <h3 className="text-lg font-bold text-gray-900 mb-6">导出评分数据</h3>
-              <p className="text-gray-600 mb-6">
-                选择要导出的评选和格式，系统将生成相应的数据文件。
-              </p>
-              <div className="space-y-5">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    选择评选
-                  </label>
-                  <select className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2 text-gray-900 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all">
-                    <option>2026年5月评选</option>
-                    <option>2026年4月评选</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-3">
-                    导出格式
-                  </label>
-                  <div className="flex gap-6">
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="format"
-                        defaultChecked
-                        className="w-4 h-4 accent-blue-600"
-                      />
-                      <span className="text-gray-900 font-medium">CSV</span>
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input type="radio" name="format" className="w-4 h-4 accent-blue-600" />
-                      <span className="text-gray-900 font-medium">Excel</span>
-                    </label>
-                  </div>
-                </div>
-                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 rounded-lg transition-all">
-                  <Download className="w-4 h-4 mr-2" />
-                  导出数据
-                </Button>
-              </div>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="password" className="mt-6">
-            <Card className="bg-white border border-gray-200 p-8 shadow-lg">
-              <h3 className="text-lg font-bold text-gray-900 mb-6">修改管理员密码</h3>
-              <div className="space-y-5 max-w-md">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    当前密码 <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="password"
-                    placeholder="输入当前密码"
-                    className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2 text-gray-900 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    新密码 <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="password"
-                    placeholder="输入新密码"
-                    className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2 text-gray-900 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    确认新密码 <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="password"
-                    placeholder="确认新密码"
-                    className="w-full bg-white border border-gray-300 rounded-lg px-4 py-2 text-gray-900 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all"
-                  />
-                </div>
-                <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 rounded-lg transition-all">
-                  修改密码
-                </Button>
-              </div>
-            </Card>
-          </TabsContent>
-        </Tabs>
-      </div>
-    </div>
-  );
-
-  // 历史评选页
-  const HistoryPage = () => (
-    <div className="min-h-screen bg-white">
-      <div className="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm">
-        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
-          <Button
-            onClick={() => setCurrentPage("home")}
-            variant="ghost"
-            className="text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-          >
-            ← 返回首页
-          </Button>
-          <h1 className="text-xl font-bold text-gray-900">历史评选</h1>
-          <div className="w-20"></div>
-        </div>
-      </div>
-
-      <div className="max-w-6xl mx-auto px-4 py-8">
-        {selectedHistoryPeriod ? (
-          <div>
-            {/* 返回按钮 */}
-            <Button
-              onClick={() => setSelectedHistoryPeriod(null)}
-              variant="ghost"
-              className="mb-6 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-            >
-              ← 返回历史列表
-            </Button>
-
-            {/* 评选详情 */}
-            <Card className="bg-white border border-gray-200 p-8 shadow-lg mb-8">
-              <div className="flex items-center justify-between mb-6">
-                <div>
-                  <h2 className="text-3xl font-bold text-gray-900 mb-2">
-                    {selectedHistoryPeriod.title}
-                  </h2>
-                  <p className="text-gray-600">
-                    {selectedHistoryPeriod.startDate} 至 {selectedHistoryPeriod.endDate}
-                  </p>
-                </div>
-                <div className={`px-4 py-2 rounded-full font-semibold text-white ${
-                  selectedHistoryPeriod.status === "进行中" 
-                    ? "bg-green-500" 
-                    : "bg-gray-500"
-                }`}>
-                  {selectedHistoryPeriod.status}
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-4">
-                <div className="bg-blue-50 p-4 rounded-lg">
-                  <p className="text-gray-600 text-sm mb-1">参选歌曲</p>
-                  <p className="text-2xl font-bold text-blue-600">{selectedHistoryPeriod.songCount}</p>
-                </div>
-                <div className="bg-blue-50 p-4 rounded-lg">
-                  <p className="text-gray-600 text-sm mb-1">参评人数</p>
-                  <p className="text-2xl font-bold text-blue-600">{selectedHistoryPeriod.participantCount}</p>
-                </div>
-                <div className="bg-blue-50 p-4 rounded-lg">
-                  <p className="text-gray-600 text-sm mb-1">评选状态</p>
-                  <p className="text-lg font-bold text-blue-600">{selectedHistoryPeriod.status}</p>
-                </div>
-              </div>
-            </Card>
-
-            {/* 历史排行榜 */}
-            <Card className="bg-white border border-gray-200 overflow-hidden shadow-lg">
-              <div className="p-6 bg-gradient-to-r from-blue-50 to-white border-b border-gray-200">
-                <h3 className="text-lg font-bold text-gray-900">当期排行榜</h3>
-              </div>
+            <Card className="bg-white border border-gray-200 overflow-hidden shadow-sm">
               <div className="overflow-x-auto">
                 <table className="w-full">
-                  <thead>
-                    <tr className="border-b border-gray-200 bg-gray-50">
-                      <th className="px-6 py-4 text-left text-sm font-bold text-gray-900">排名</th>
-                      <th className="px-6 py-4 text-left text-sm font-bold text-gray-900">歌曲</th>
-                      <th className="px-6 py-4 text-left text-sm font-bold text-gray-900">歌手</th>
-                      <th className="px-6 py-4 text-left text-sm font-bold text-gray-900">推荐人</th>
-                      <th className="px-6 py-4 text-center text-sm font-bold text-gray-900">平均分</th>
-                      <th className="px-6 py-4 text-center text-sm font-bold text-gray-900">总分</th>
-                      <th className="px-6 py-4 text-center text-sm font-bold text-gray-900">评分人数</th>
+                  <thead><tr className="border-b border-gray-100 bg-gray-50">{["排名","歌曲","歌手/DJ","推荐人","平均分","总分","评分人数"].map((h) => <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-600">{h}</th>)}</tr></thead>
+                  <tbody>{ranking.map((song) => (
+                    <tr key={song.id} className="border-b border-gray-100 hover:bg-blue-50 transition-colors">
+                      <td className="px-4 py-3"><div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold text-white ${rankBg[song.rank - 1] || "bg-blue-400"}`}>{song.rank}</div></td>
+                      <td className="px-4 py-3 font-semibold text-gray-900">{song.title}</td>
+                      <td className="px-4 py-3 text-gray-600 text-sm">{song.artistName}</td>
+                      <td className="px-4 py-3 text-gray-600 text-sm">{song.recommenderName}</td>
+                      <td className="px-4 py-3 font-bold text-blue-600">{song.averageScore.toFixed(1)}</td>
+                      <td className="px-4 py-3 text-gray-700 text-sm">{song.totalScore.toFixed(0)}</td>
+                      <td className="px-4 py-3 text-gray-700 text-sm">{song.scoreCount}</td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {getHistoryRanking(selectedHistoryPeriod.id).map((song) => (
-                      <tr
-                        key={song.id}
-                        className="border-b border-gray-200 hover:bg-blue-50 transition-colors"
-                      >
-                        <td className="px-6 py-4">
-                          <div className={`flex items-center justify-center w-8 h-8 rounded-full font-bold text-sm text-white ${
-                            song.rank === 1 
-                              ? "bg-yellow-400" 
-                              : song.rank === 2 
-                              ? "bg-gray-400" 
-                              : "bg-orange-400"
-                          }`}>
-                            {song.rank}
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 text-gray-900 font-semibold">{song.title}</td>
-                        <td className="px-6 py-4 text-gray-600">{song.artist}</td>
-                        <td className="px-6 py-4 text-gray-600">{song.recommender}</td>
-                        <td className="px-6 py-4 text-center">
-                          <span className="text-lg font-bold text-blue-600">
-                            {song.averageScore.toFixed(1)}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 text-center text-gray-700 font-medium">{song.totalScore}</td>
-                        <td className="px-6 py-4 text-center text-gray-700 font-medium">{song.scoreCount}</td>
-                      </tr>
-                    ))}
-                  </tbody>
+                  ))}</tbody>
                 </table>
               </div>
             </Card>
-          </div>
-        ) : (
-          <div>
-            <h2 className="text-2xl font-bold text-gray-900 mb-6">往期评选记录</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {historyPeriods.map((period) => (
-                <Card
-                  key={period.id}
-                  onClick={() => setSelectedHistoryPeriod(period)}
-                  className="bg-white border border-gray-200 hover:border-blue-400 hover:shadow-lg cursor-pointer transition-all group"
-                >
-                  <div className="p-6">
-                    <div className="flex items-start justify-between mb-4">
-                      <div>
-                        <h3 className="text-lg font-bold text-gray-900 mb-1 group-hover:text-blue-600 transition-colors">
-                          {period.title}
-                        </h3>
-                        <p className="text-sm text-gray-600">
-                          {period.startDate} 至 {period.endDate}
-                        </p>
-                      </div>
-                      <span className={`px-3 py-1 rounded-full text-xs font-semibold text-white whitespace-nowrap ${
-                        period.status === "进行中" 
-                          ? "bg-green-500" 
-                          : "bg-gray-500"
-                      }`}>
-                        {period.status}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-4 pt-4 border-t border-gray-200">
-                      <div>
-                        <p className="text-xs text-gray-600 mb-1">参选歌曲</p>
-                        <p className="text-xl font-bold text-blue-600">{period.songCount}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-gray-600 mb-1">参评人数</p>
-                        <p className="text-xl font-bold text-blue-600">{period.participantCount}</p>
-                      </div>
-                    </div>
-                    <Button
-                      size="sm"
-                      className="w-full mt-4 bg-blue-600 hover:bg-blue-700 text-white"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedHistoryPeriod(period);
-                      }}
-                    >
-                      查看详情 →
-                    </Button>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          </div>
-        )}
+          </>}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
-  // 路由
-  if (!isLoggedIn) {
-    return <LoginPage />;
-  }
+  const HistoryPage = () => {
+    const { data: periods, isLoading } = trpc.period.list.useQuery();
+    const { data: historyRanking, isLoading: rankLoading } = trpc.ranking.byPeriod.useQuery({ periodId: selectedHistoryPeriodId! }, { enabled: !!selectedHistoryPeriodId });
+    const selectedPeriod = periods?.find((p) => p.id === selectedHistoryPeriodId);
+    const rankBg = ["bg-yellow-400", "bg-gray-400", "bg-orange-400"];
+    if (selectedHistoryPeriodId && selectedPeriod) return (
+      <div className="min-h-screen bg-white">
+        <NavBar title={selectedPeriod.title} onBack={() => setSelectedHistoryPeriodId(null)} />
+        <div className="max-w-4xl mx-auto px-4 py-6">
+          <div className="grid grid-cols-3 gap-4 mb-6">
+            {[["开始时间", new Date(selectedPeriod.startDate).toLocaleDateString("zh-CN")],["结束时间", new Date(selectedPeriod.endDate).toLocaleDateString("zh-CN")],["状态", selectedPeriod.isActive ? "进行中" : "已完成"]].map(([l, v]) => (
+              <div key={l} className="bg-blue-50 rounded-xl p-4 text-center"><p className="text-xs text-gray-500 mb-1">{l}</p><p className="font-bold text-blue-600 text-sm">{v}</p></div>
+            ))}
+          </div>
+          {rankLoading ? <div className="flex justify-center py-12"><Loader2 className="w-8 h-8 animate-spin text-blue-600" /></div>
+          : !historyRanking?.length ? <div className="text-center py-12 text-gray-500">暂无评分数据</div>
+          : <Card className="bg-white border border-gray-200 overflow-hidden shadow-sm">
+            <div className="p-4 border-b border-gray-100"><h3 className="font-bold text-gray-900">当期排行榜</h3></div>
+            <div className="overflow-x-auto"><table className="w-full">
+              <thead><tr className="border-b border-gray-100 bg-gray-50">{["排名","歌曲","歌手/DJ","推荐人","平均分","总分","评分人数"].map((h) => <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-600">{h}</th>)}</tr></thead>
+              <tbody>{historyRanking.map((song) => (
+                <tr key={song.id} className="border-b border-gray-100 hover:bg-blue-50 transition-colors">
+                  <td className="px-4 py-3"><div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold text-white ${rankBg[song.rank - 1] || "bg-blue-400"}`}>{song.rank}</div></td>
+                  <td className="px-4 py-3 font-semibold text-gray-900">{song.title}</td>
+                  <td className="px-4 py-3 text-gray-600 text-sm">{song.artistName}</td>
+                  <td className="px-4 py-3 text-gray-600 text-sm">{song.recommenderName}</td>
+                  <td className="px-4 py-3 font-bold text-blue-600">{song.averageScore.toFixed(1)}</td>
+                  <td className="px-4 py-3 text-gray-700 text-sm">{song.totalScore.toFixed(0)}</td>
+                  <td className="px-4 py-3 text-gray-700 text-sm">{song.scoreCount}</td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+          </Card>}
+        </div>
+      </div>
+    );
+    return (
+      <div className="min-h-screen bg-white">
+        <NavBar title="历史评选" onBack={() => setCurrentPage("home")} />
+        <div className="max-w-4xl mx-auto px-4 py-6">
+          {isLoading ? <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-blue-600" /></div>
+          : !periods?.length ? <div className="text-center py-20 text-gray-500"><History className="w-12 h-12 mx-auto mb-4 text-gray-300" /><p>暂无历史评选记录</p></div>
+          : <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{periods.map((period) => (
+            <Card key={period.id} onClick={() => setSelectedHistoryPeriodId(period.id)} className="bg-white border border-gray-200 hover:border-blue-300 hover:shadow-md cursor-pointer transition-all">
+              <div className="p-5">
+                <div className="flex items-start justify-between mb-2">
+                  <h3 className="font-bold text-gray-900">{period.title}</h3>
+                  <span className={`text-xs px-2.5 py-1 rounded-full font-medium ${period.isActive ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-600"}`}>{period.isActive ? "进行中" : "已完成"}</span>
+                </div>
+                <p className="text-sm text-gray-500 mb-4">{new Date(period.startDate).toLocaleDateString("zh-CN")} — {new Date(period.endDate).toLocaleDateString("zh-CN")}</p>
+                <Button size="sm" className="w-full bg-blue-600 hover:bg-blue-700 text-white rounded-lg">查看详情 →</Button>
+              </div>
+            </Card>
+          ))}</div>}
+        </div>
+      </div>
+    );
+  };
+
+  const AdminPage = () => {
+    const { data: periods, refetch: refetchPeriods } = trpc.period.list.useQuery();
+    const [newPeriod, setNewPeriod] = useState({ title: "", month: "", startDate: "", endDate: "", isActive: false });
+    const createPeriodMutation = trpc.period.create.useMutation({
+      onSuccess: () => { toast.success("评选创建成功！"); refetchPeriods(); setNewPeriod({ title: "", month: "", startDate: "", endDate: "", isActive: false }); },
+      onError: (err) => toast.error(err.message),
+    });
+    const [uploadPeriodId, setUploadPeriodId] = useState<number | null>(null);
+    const [songForm, setSongForm] = useState({ title: "", artistName: "", recommenderName: "", style: "", description: "" });
+    const [audioFile, setAudioFile] = useState<File | null>(null);
+    const [coverFile, setCoverFile] = useState<File | null>(null);
+    const [uploading, setUploading] = useState(false);
+    const audioInputRef = useRef<HTMLInputElement>(null);
+    const coverInputRef = useRef<HTMLInputElement>(null);
+    const uploadSongMutation = trpc.song.upload.useMutation({
+      onSuccess: () => { toast.success("歌曲上传成功！"); setSongForm({ title: "", artistName: "", recommenderName: "", style: "", description: "" }); setAudioFile(null); setCoverFile(null); setUploading(false); },
+      onError: (err) => { toast.error(err.message); setUploading(false); },
+    });
+    const handleUploadSong = async () => {
+      if (!uploadPeriodId) { toast.warning("请选择评选期次"); return; }
+      if (!songForm.title || !songForm.artistName || !songForm.recommenderName) { toast.warning("请填写必填信息"); return; }
+      if (!audioFile) { toast.warning("请上传音频文件"); return; }
+      setUploading(true);
+      const toBase64 = async (f: File) => { const buf = await f.arrayBuffer(); const bytes = new Uint8Array(buf); let binary = ''; bytes.forEach(b => { binary += String.fromCharCode(b); }); return btoa(binary); };
+      const audioBase64 = await toBase64(audioFile);
+      const coverBase64 = coverFile ? await toBase64(coverFile) : undefined;
+      uploadSongMutation.mutate({ periodId: uploadPeriodId, ...songForm, audioBase64, audioMimeType: audioFile.type, audioFileName: audioFile.name, coverBase64, coverMimeType: coverFile?.type, coverFileName: coverFile?.name });
+    };
+    const [exportPeriodId, setExportPeriodId] = useState<number | null>(null);
+    const { refetch: refetchExport } = trpc.admin.exportScores.useQuery({ periodId: exportPeriodId! }, { enabled: false });
+    const handleExport = async () => {
+      if (!exportPeriodId) { toast.warning("请选择评选期次"); return; }
+      const result = await refetchExport();
+      if (result.data) {
+        const blob = new Blob(["\uFEFF" + result.data.csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a"); a.href = url; a.download = `评分数据_${exportPeriodId}.csv`; a.click(); URL.revokeObjectURL(url);
+        toast.success(`导出成功，共 ${result.data.count} 条记录`);
+      }
+    };
+    const setActiveMutation = trpc.period.setActive.useMutation({ onSuccess: () => { toast.success("已设置为当前评选"); refetchPeriods(); }, onError: (err) => toast.error(err.message) });
+    return (
+      <div className="min-h-screen bg-white">
+        <NavBar title="管理后台" onBack={() => setCurrentPage("home")} />
+        <div className="max-w-4xl mx-auto px-4 py-6">
+          <Tabs defaultValue="songs" className="w-full">
+            <TabsList className="grid w-full grid-cols-4 bg-gray-100 rounded-xl p-1 mb-6">
+              {[["songs","上传歌曲"],["period","创建评选"],["export","导出数据"],["periods","期次管理"]].map(([v,l]) => (
+                <TabsTrigger key={v} value={v} className="rounded-lg data-[state=active]:bg-white data-[state=active]:text-blue-600 data-[state=active]:shadow-sm text-sm">{l}</TabsTrigger>
+              ))}
+            </TabsList>
+            <TabsContent value="songs">
+              <Card className="bg-white border border-gray-200 p-6 shadow-sm">
+                <h3 className="text-base font-bold text-gray-900 mb-5">上传歌曲</h3>
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1.5">选择评选期次 <span className="text-red-500">*</span></label>
+                    <select value={uploadPeriodId || ""} onChange={(e) => setUploadPeriodId(Number(e.target.value))} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-gray-900 focus:outline-none focus:border-blue-500">
+                      <option value="">请选择期次</option>
+                      {periods?.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    {[["title","歌曲名称"],["artistName","歌手/DJ"],["recommenderName","推荐人"],["style","风格（可选）"]].map(([key,label]) => (
+                      <div key={key}>
+                        <label className="block text-sm font-medium text-gray-700 mb-1.5">{label}{!label.includes("可选") && <span className="text-red-500"> *</span>}</label>
+                        <input type="text" value={songForm[key as keyof typeof songForm]} onChange={(e) => setSongForm((f) => ({ ...f, [key]: e.target.value }))} placeholder={`输入${label.replace("（可选）","")}`} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-gray-900 placeholder-gray-400 focus:outline-none focus:border-blue-500" />
+                      </div>
+                    ))}
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1.5">音频文件 <span className="text-red-500">*</span></label>
+                    <div className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-all ${audioFile ? "border-blue-400 bg-blue-50" : "border-gray-300 hover:border-blue-300 hover:bg-blue-50"}`}
+                      onClick={() => audioInputRef.current?.click()}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) setAudioFile(f); }}>
+                      <input ref={audioInputRef} type="file" accept="audio/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) setAudioFile(f); }} />
+                      <Music className="w-8 h-8 text-gray-400 mx-auto mb-2" />
+                      {audioFile ? <p className="text-sm text-blue-600 font-medium">{audioFile.name}</p> : <><p className="text-sm text-gray-600 font-medium">点击或拖拽上传音频文件</p><p className="text-xs text-gray-400 mt-1">支持 MP3、WAV、M4A 等格式</p></>}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1.5">封面图片（可选）</label>
+                    <div className={`border-2 border-dashed rounded-xl p-4 text-center cursor-pointer transition-all ${coverFile ? "border-blue-400 bg-blue-50" : "border-gray-300 hover:border-blue-300 hover:bg-blue-50"}`}
+                      onClick={() => coverInputRef.current?.click()}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) setCoverFile(f); }}>
+                      <input ref={coverInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) setCoverFile(f); }} />
+                      {coverFile ? <p className="text-sm text-blue-600 font-medium">{coverFile.name}</p> : <p className="text-sm text-gray-500">点击或拖拽上传封面图片</p>}
+                    </div>
+                  </div>
+                  <Button onClick={handleUploadSong} disabled={uploading} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 rounded-xl">
+                    {uploading ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />上传中...</> : <><Upload className="w-4 h-4 mr-2" />上传歌曲</>}
+                  </Button>
+                </div>
+              </Card>
+            </TabsContent>
+            <TabsContent value="period">
+              <Card className="bg-white border border-gray-200 p-6 shadow-sm">
+                <h3 className="text-base font-bold text-gray-900 mb-5">创建新评选</h3>
+                <div className="space-y-4">
+                  {[["title","评选名称","例如：2026年6月评选","text"],["month","月份（YYYY-MM）","例如：2026-06","text"],["startDate","开始时间","","datetime-local"],["endDate","结束时间","","datetime-local"]].map(([key,label,placeholder,type]) => (
+                    <div key={key}>
+                      <label className="block text-sm font-medium text-gray-700 mb-1.5">{label} <span className="text-red-500">*</span></label>
+                      <input type={type} value={newPeriod[key as keyof typeof newPeriod] as string} onChange={(e) => setNewPeriod((p) => ({ ...p, [key]: e.target.value }))} placeholder={placeholder} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-gray-900 placeholder-gray-400 focus:outline-none focus:border-blue-500" />
+                    </div>
+                  ))}
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={newPeriod.isActive} onChange={(e) => setNewPeriod((p) => ({ ...p, isActive: e.target.checked }))} className="w-4 h-4 accent-blue-600" />
+                    <span className="text-sm text-gray-700">设为当前激活评选</span>
+                  </label>
+                  <Button onClick={() => createPeriodMutation.mutate(newPeriod)} disabled={createPeriodMutation.isPending} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 rounded-xl">
+                    {createPeriodMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Plus className="w-4 h-4 mr-2" />}创建评选
+                  </Button>
+                </div>
+              </Card>
+            </TabsContent>
+            <TabsContent value="export">
+              <Card className="bg-white border border-gray-200 p-6 shadow-sm">
+                <h3 className="text-base font-bold text-gray-900 mb-5">导出评分数据</h3>
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1.5">选择评选期次</label>
+                    <select value={exportPeriodId || ""} onChange={(e) => setExportPeriodId(Number(e.target.value))} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-gray-900 focus:outline-none focus:border-blue-500">
+                      <option value="">请选择期次</option>
+                      {periods?.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+                    </select>
+                  </div>
+                  <p className="text-sm text-gray-500">导出包含：歌曲名、歌手/DJ、推荐人、评委姓名、评分、评论、时间</p>
+                  <Button onClick={handleExport} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold h-11 rounded-xl">
+                    <Download className="w-4 h-4 mr-2" />导出 CSV
+                  </Button>
+                </div>
+              </Card>
+            </TabsContent>
+            <TabsContent value="periods">
+              <Card className="bg-white border border-gray-200 overflow-hidden shadow-sm">
+                <div className="p-4 border-b border-gray-100"><h3 className="font-bold text-gray-900">所有评选期次</h3></div>
+                {!periods?.length ? <div className="text-center py-12 text-gray-500">暂无评选期次</div>
+                : <div className="divide-y divide-gray-100">{periods.map((period) => (
+                  <div key={period.id} className="p-4 flex items-center justify-between">
+                    <div>
+                      <p className="font-medium text-gray-900">{period.title}</p>
+                      <p className="text-sm text-gray-500">{new Date(period.startDate).toLocaleDateString("zh-CN")} — {new Date(period.endDate).toLocaleDateString("zh-CN")}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className={`text-xs px-2.5 py-1 rounded-full font-medium ${period.isActive ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-600"}`}>{period.isActive ? "进行中" : "已完成"}</span>
+                      {!period.isActive && <Button size="sm" variant="outline" className="text-xs border-blue-200 text-blue-600 hover:bg-blue-50" onClick={() => setActiveMutation.mutate({ id: period.id })}>设为当前</Button>}
+                    </div>
+                  </div>
+                ))}</div>}
+              </Card>
+            </TabsContent>
+          </Tabs>
+        </div>
+      </div>
+    );
+  };
 
   switch (currentPage) {
-    case "home":
-      return <HomePage />;
-    case "songs":
-      return <SongsPage />;
-    case "song-detail":
-      return <SongDetailPage />;
-    case "ranking":
-      return <RankingPage />;
-    case "history":
-      return <HistoryPage />;
-    case "admin":
-      return <AdminPage />;
-    default:
-      return <HomePage />;
+    case "songs": return <SongsPage />;
+    case "song-detail": return <SongDetailPage />;
+    case "ranking": return <RankingPage />;
+    case "history": return <HistoryPage />;
+    case "admin": return <AdminPage />;
+    default: return <HomePage />;
   }
 }
