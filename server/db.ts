@@ -155,6 +155,35 @@ export async function getRankingByPeriod(periodId: number) {
     .orderBy(desc(songs.averageScore), desc(songs.scoreCount), desc(songs.totalScore));
 }
 
+// ===================== 姓名登录相关 =====================
+
+export async function upsertNicknameUser(nickname: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  // 用 nickname 作为 openId 的命名空间前缀，确保唯一
+  const openId = `nickname:${nickname}`;
+  await db.insert(users).values({
+    openId,
+    nickname,
+    name: nickname,
+    loginMethod: "nickname",
+    lastSignedIn: new Date(),
+  }).onDuplicateKeyUpdate({
+    set: { lastSignedIn: new Date(), nickname, name: nickname },
+  });
+  const result = await db.select().from(users).where(eq(users.openId, openId)).limit(1);
+  if (!result[0]) throw new Error("Failed to upsert nickname user");
+  return result[0];
+}
+
+export async function getUserByNickname(nickname: string) {
+  const db = await getDb();
+  if (!db) return null;
+  const openId = `nickname:${nickname}`;
+  const result = await db.select().from(users).where(eq(users.openId, openId)).limit(1);
+  return result.length > 0 ? result[0] : null;
+}
+
 export async function getAllScoresForPeriod(periodId: number) {
   const db = await getDb();
   if (!db) return [];
