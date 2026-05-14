@@ -5,12 +5,19 @@ import { Music, BarChart3, Settings, LogOut, Play, Star } from "lucide-react";
 import { useState } from "react";
 
 export default function Home() {
-  const [currentPage, setCurrentPage] = useState("home");
+  const [currentPage, setCurrentPage] = useState("login");
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [userRole, setUserRole] = useState("judge");
   const [currentSong, setCurrentSong] = useState<any>(null);
   const [score, setScore] = useState<number | string>(0);
   const [comment, setComment] = useState("");
+  const [userName, setUserName] = useState("");
+  const [userAvatar, setUserAvatar] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [adminPassword, setAdminPassword] = useState("admin123"); // 默认管理员密码
+  const [adminNewPassword, setAdminNewPassword] = useState("");
+  const [adminConfirmPassword, setAdminConfirmPassword] = useState("");
+  const [passwordError, setPasswordError] = useState("");
 
   // Mock data
   const mockSongs = [
@@ -57,58 +64,125 @@ export default function Home() {
     }));
 
   // 登录页面
-  const LoginPage = () => (
-    <div className="min-h-screen bg-white flex items-center justify-center p-4 relative overflow-hidden">
-      {/* 背景装饰 - 音符和乐器 */}
-      <div className="absolute inset-0 opacity-5 pointer-events-none">
-        <img
-          src="https://d2xsxph8kpxj0f.cloudfront.net/310519663437114596/DujWAN2hRcbRYsDBQdjKQc/music-icons-decoration-Lfkx4FYyt68NZMwAFBfYE2.webp"
-          alt=""
-          className="w-full h-full object-cover"
-        />
-      </div>
+  const LoginPage = () => {
+    const [showPasswordInput, setShowPasswordInput] = useState(false);
+    const [tempPassword, setTempPassword] = useState("");
+    const [loginMode, setLoginMode] = useState<"judge" | "admin" | null>(null);
 
-      <Card className="w-full max-w-md bg-white border border-gray-200 shadow-lg relative z-10">
-        <div className="p-8">
-          <div className="text-center mb-8">
-            <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-blue-50 mb-4">
-              <Music className="w-8 h-8 text-blue-600" />
-            </div>
-            <h1 className="text-3xl font-bold text-gray-900 mb-2">合众文化</h1>
-            <p className="text-gray-600">歌曲评分系统</p>
-          </div>
+    const handleWechatLogin = (role: "judge" | "admin") => {
+      setLoginMode(role);
+      if (role === "judge") {
+        // 模拟微信登录
+        setUserName("微信用户");
+        setUserAvatar("👤");
+        setShowPasswordInput(false);
+        setIsLoggedIn(true);
+        setUserRole("judge");
+        setCurrentPage("home");
+      } else {
+        // 管理员需要输入密码
+        setShowPasswordInput(true);
+      }
+    };
 
-          <div className="space-y-4">
-            <Button
-              onClick={() => {
-                setIsLoggedIn(true);
-                setUserRole("judge");
-                setCurrentPage("home");
-              }}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white"
-            >
-              评委登录
-            </Button>
-            <Button
-              onClick={() => {
-                setIsLoggedIn(true);
-                setUserRole("admin");
-                setCurrentPage("admin");
-              }}
-              variant="outline"
-              className="w-full border-blue-600 text-blue-600 hover:bg-blue-50"
-            >
-              管理员登录
-            </Button>
-          </div>
+    const handleAdminLogin = () => {
+      if (tempPassword === adminPassword) {
+        setUserName("管理员");
+        setUserAvatar("👨‍💼");
+        setIsLoggedIn(true);
+        setUserRole("admin");
+        setCurrentPage("admin");
+        setPasswordError("");
+      } else {
+        setPasswordError("密码错误，请重试");
+      }
+    };
 
-          <p className="text-xs text-gray-500 text-center mt-6">
-            这是 MVP 预览版本，点击登录查看各页面效果
-          </p>
+    return (
+      <div className="min-h-screen bg-white flex items-center justify-center p-4 relative overflow-hidden">
+        {/* 背景装饰 - 音符和乐器 */}
+        <div className="absolute inset-0 opacity-5 pointer-events-none">
+          <img
+            src="https://d2xsxph8kpxj0f.cloudfront.net/310519663437114596/DujWAN2hRcbRYsDBQdjKQc/music-icons-decoration-Lfkx4FYyt68NZMwAFBfYE2.webp"
+            alt=""
+            className="w-full h-full object-cover"
+          />
         </div>
-      </Card>
-    </div>
-  );
+
+        <Card className="w-full max-w-md bg-white border border-gray-200 shadow-lg relative z-10">
+          <div className="p-8">
+            <div className="text-center mb-8">
+              <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-blue-50 mb-4">
+                <Music className="w-8 h-8 text-blue-600" />
+              </div>
+              <h1 className="text-3xl font-bold text-gray-900 mb-2">合众文化</h1>
+              <p className="text-gray-600">歌曲评分系统</p>
+            </div>
+
+            {!showPasswordInput ? (
+              <div className="space-y-4">
+                <Button
+                  onClick={() => handleWechatLogin("judge")}
+                  className="w-full bg-blue-600 hover:bg-blue-700 text-white"
+                >
+                  微信登录（评委）
+                </Button>
+                <Button
+                  onClick={() => handleWechatLogin("admin")}
+                  variant="outline"
+                  className="w-full border-blue-600 text-blue-600 hover:bg-blue-50"
+                >
+                  管理员登录
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm text-gray-700 mb-2">
+                    管理员密码
+                  </label>
+                  <input
+                    type="password"
+                    value={tempPassword}
+                    onChange={(e) => {
+                      setTempPassword(e.target.value);
+                      setPasswordError("");
+                    }}
+                    placeholder="输入管理员密码"
+                    className="w-full bg-white border border-gray-300 rounded px-3 py-2 text-gray-900 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  />
+                  {passwordError && (
+                    <p className="text-red-600 text-sm mt-2">{passwordError}</p>
+                  )}
+                </div>
+                <Button
+                  onClick={handleAdminLogin}
+                  className="w-full bg-blue-600 hover:bg-blue-700 text-white"
+                >
+                  登录
+                </Button>
+                <Button
+                  onClick={() => {
+                    setShowPasswordInput(false);
+                    setTempPassword("");
+                    setPasswordError("");
+                  }}
+                  variant="outline"
+                  className="w-full border-gray-300 text-gray-700 hover:bg-gray-50"
+                >
+                  返回
+                </Button>
+              </div>
+            )}
+
+            <p className="text-xs text-gray-500 text-center mt-6">
+              这是 MVP 预览版本，评委可直接登录，管理员默认密码：admin123
+            </p>
+          </div>
+        </Card>
+      </div>
+    );
+  };
 
   // 首页
   const HomePage = () => (
@@ -117,16 +191,21 @@ export default function Home() {
       <div className="bg-white border-b border-gray-200 sticky top-0 z-50">
         <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-blue-50 flex items-center justify-center">
-              <Music className="w-6 h-6 text-blue-600" />
+            <div className="w-10 h-10 rounded-lg bg-blue-50 flex items-center justify-center text-lg">
+              {userAvatar}
             </div>
             <div>
               <h1 className="text-xl font-bold text-gray-900">合众文化</h1>
-              <p className="text-xs text-gray-600">歌曲评分系统</p>
+              <p className="text-xs text-gray-600">{userName}</p>
             </div>
           </div>
           <Button
-            onClick={() => setIsLoggedIn(false)}
+            onClick={() => {
+              setIsLoggedIn(false);
+              setCurrentPage("login");
+              setUserName("");
+              setUserAvatar("");
+            }}
             variant="ghost"
             size="sm"
             className="text-gray-600 hover:text-gray-900"
@@ -541,7 +620,7 @@ export default function Home() {
 
       <div className="max-w-6xl mx-auto px-4 py-8">
         <Tabs defaultValue="songs" className="w-full">
-          <TabsList className="grid w-full grid-cols-3 bg-gray-100 border border-gray-200">
+          <TabsList className="grid w-full grid-cols-4 bg-gray-100 border border-gray-200">
             <TabsTrigger value="songs" className="data-[state=active]:bg-white data-[state=active]:text-blue-600">
               管理歌曲
             </TabsTrigger>
@@ -550,6 +629,9 @@ export default function Home() {
             </TabsTrigger>
             <TabsTrigger value="export" className="data-[state=active]:bg-white data-[state=active]:text-blue-600">
               导出数据
+            </TabsTrigger>
+            <TabsTrigger value="password" className="data-[state=active]:bg-white data-[state=active]:text-blue-600">
+              修改密码
             </TabsTrigger>
           </TabsList>
 
@@ -687,6 +769,60 @@ export default function Home() {
                 <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white">
                   导出数据
                 </Button>
+              </div>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="password" className="mt-6">
+            <Card className="bg-white border border-gray-200 p-6">
+              <h3 className="text-lg font-semibold text-gray-900 mb-6">修改登录密码</h3>
+              <p className="text-gray-600 mb-6">
+                修改管理员登录密码，防止公司外人员登录。
+              </p>
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm text-gray-700 mb-2">
+                    新密码
+                  </label>
+                  <input
+                    type="password"
+                    value={adminNewPassword}
+                    onChange={(e) => setAdminNewPassword(e.target.value)}
+                    placeholder="输入新密码"
+                    className="w-full bg-white border border-gray-300 rounded px-3 py-2 text-gray-900 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm text-gray-700 mb-2">
+                    确认密码
+                  </label>
+                  <input
+                    type="password"
+                    value={adminConfirmPassword}
+                    onChange={(e) => setAdminConfirmPassword(e.target.value)}
+                    placeholder="再次输入新密码"
+                    className="w-full bg-white border border-gray-300 rounded px-3 py-2 text-gray-900 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  />
+                </div>
+                <Button
+                  onClick={() => {
+                    if (adminNewPassword === adminConfirmPassword && adminNewPassword) {
+                      setAdminPassword(adminNewPassword);
+                      setAdminNewPassword("");
+                      setAdminConfirmPassword("");
+                      alert("密码已更新");
+                    } else {
+                      alert("两次输入的密码不一致或为空");
+                    }
+                  }}
+                  className="w-full bg-blue-600 hover:bg-blue-700 text-white"
+                >
+                  更新密码
+                </Button>
+                <div className="bg-blue-50 border border-blue-200 rounded p-3 text-sm text-blue-700">
+                  <p className="font-semibold mb-1">当前密码：{adminPassword}</p>
+                  <p>修改后，下次登录需要使用新密码</p>
+                </div>
               </div>
             </Card>
           </TabsContent>
