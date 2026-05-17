@@ -39,7 +39,7 @@ export default function Home() {
   useEffect(() => {
     if (nicknameMe !== undefined) {
       if (nicknameMe) {
-        setSession({ userId: nicknameMe.userId, nickname: nicknameMe.nickname });
+        setSession({ userId: nicknameMe.userId, nickname: nicknameMe.nickname, role: nicknameMe.role });
       }
       setSessionLoading(false);
     }
@@ -281,7 +281,7 @@ export default function Home() {
   // ===================== 歌曲列表页 =====================
   const SongsPage = () => {
     const { data: songs, isLoading } = trpc.song.listByPeriod.useQuery(
-      { periodId: selectedPeriodId!, userId: session.userId },
+      { periodId: selectedPeriodId! },
       { enabled: !!selectedPeriodId }
     );
     return (
@@ -330,7 +330,7 @@ export default function Home() {
   // ===================== 歌曲详情页 =====================
   const SongDetailPage = () => {
     const { data: song, isLoading, refetch } = trpc.song.detail.useQuery(
-      { id: selectedSongId!, userId: session.userId },
+      { id: selectedSongId! },
       { enabled: !!selectedSongId }
     );
     const [scoreValue, setScoreValue] = useState("");
@@ -428,7 +428,7 @@ export default function Home() {
               <Button
                 onClick={() => {
                   if (!scoreValue) { toast.warning("请先选择评分"); return; }
-                  submitMutation.mutate({ songId: song.id, periodId: song.periodId, scoreValue, comment, userId: session.userId });
+                  submitMutation.mutate({ songId: song.id, periodId: song.periodId, scoreValue, comment });
                 }}
                 disabled={!scoreValue || submitMutation.isPending}
                 className="w-full bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white font-bold h-12 rounded-xl text-base"
