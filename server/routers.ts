@@ -21,7 +21,6 @@ import {
   getRankingByPeriod,
   getAllScoresForPeriod,
   upsertNicknameUser,
-  getUserByNickname,
 } from "./db";
 import { users } from "../drizzle/schema";
 import { storagePut } from "./storage";
@@ -29,50 +28,69 @@ import { ENV } from "./_core/env";
 import { SignJWT, jwtVerify } from "jose";
 import cookie from "cookie";
 
-const JWT_SECRET = new TextEncoder().encode(ENV.cookieSecret || "hezhong-music-secret-2026");
 const NICKNAME_COOKIE = "hezhong_nickname_session";
 
 // ===================== 姓名登录辅助 =====================
+
+function getJwtSecret() {
+  if (!ENV.cookieSecret) {
+    throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "JWT_SECRET 未配置" });
+  }
+  return new TextEncoder().encode(ENV.cookieSecret);
+}
 
 async function createNicknameToken(userId: number, nickname: string) {
   return new SignJWT({ userId, nickname, type: "nickname" })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("30d")
-    .sign(JWT_SECRET);
+    .sign(getJwtSecret());
 }
 
 async function verifyNicknameToken(token: string) {
   try {
-    const { payload } = await jwtVerify(token, JWT_SECRET);
+    const { payload } = await jwtVerify(token, getJwtSecret());
     if (payload.type !== "nickname") return null;
-    return payload as { userId: number; nickname: string; type: string };
+    if (typeof payload.userId !== "number" || typeof payload.nickname !== "string") return null;
+    return { userId: payload.userId, nickname: payload.nickname, type: "nickname" };
   } catch {
     return null;
   }
 }
 
+async function getNicknameSessionUser(ctx: { req: { headers: { cookie?: string } } }) {
+  const cookies = cookie.parse(ctx.req.headers.cookie || "");
+  const token = cookies[NICKNAME_COOKIE];
+  if (!token) return null;
+
+  const payload = await verifyNicknameToken(token);
+  if (!payload) return null;
+
+  const db = await getDb();
+  if (!db) return null;
+
+  const userRows = await db.select().from(users).where(eq(users.id, payload.userId)).limit(1);
+  return userRows[0] ?? null;
+}
+
+async function getRequestUser(ctx: { req: { headers: { cookie?: string } }; user?: typeof users.$inferSelect | null }) {
+  const nicknameUser = await getNicknameSessionUser(ctx);
+  return nicknameUser ?? ctx.user ?? null;
+}
+
+async function requireRequestUser(ctx: { req: { headers: { cookie?: string } }; user?: typeof users.$inferSelect | null }) {
+  const user = await getRequestUser(ctx);
+  if (!user) {
+    throw new TRPCError({ code: "UNAUTHORIZED", message: "请先登录" });
+  }
+  return user;
+}
+
 // ===================== 管理员权限中间件（基于 nickname session）=====================
 
 const adminProcedure = publicProcedure.use(async ({ ctx, next }) => {
-  // 优先从 nickname session cookie 获取用户身份
-  const cookies = cookie.parse(ctx.req.headers.cookie || "");
-  const token = cookies[NICKNAME_COOKIE];
-  if (token) {
-    const payload = await verifyNicknameToken(token);
-    if (payload) {
-      const db = await getDb();
-      if (db) {
-        const userRows = await db.select().from(users).where(eq(users.id, payload.userId)).limit(1);
-        const user = userRows[0];
-        if (user && user.role === "admin") {
-          return next({ ctx });
-        }
-      }
-    }
-  }
-  // 也支持 Manus OAuth 管理员
-  if (ctx.user && ctx.user.role === "admin") {
+  const user = await getRequestUser(ctx);
+  if (user?.role === "admin") {
     return next({ ctx });
   }
   throw new TRPCError({ code: "FORBIDDEN", message: "需要管理员权限" });
@@ -108,12 +126,9 @@ export const appRouter = router({
 
     // 检查姓名 session
     nicknameMe: publicProcedure.query(async ({ ctx }) => {
-      const cookies = cookie.parse(ctx.req.headers.cookie || "");
-      const token = cookies[NICKNAME_COOKIE];
-      if (!token) return null;
-      const payload = await verifyNicknameToken(token);
-      if (!payload) return null;
-      return { userId: payload.userId, nickname: payload.nickname };
+      const user = await getRequestUser(ctx);
+      if (!user) return null;
+      return { userId: user.id, nickname: user.nickname || user.name || "", role: user.role };
     }),
   }),
 
@@ -151,20 +166,21 @@ export const appRouter = router({
 
   song: router({
     listByPeriod: publicProcedure
-      .input(z.object({ periodId: z.number(), userId: z.number().optional() }))
-      .query(async ({ input }) => {
+      .input(z.object({ periodId: z.number() }))
+      .query(async ({ input, ctx }) => {
         const songList = await getSongsByPeriod(input.periodId);
-        if (!input.userId) return songList.map((s) => ({ ...s, hasScored: false }));
-        const userScores = await getUserScoresForPeriod(input.userId, input.periodId);
+        const user = await requireRequestUser(ctx);
+        const userScores = await getUserScoresForPeriod(user.id, input.periodId);
         const scoredSongIds = new Set(userScores.map((s) => s.songId));
         return songList.map((song) => ({ ...song, hasScored: scoredSongIds.has(song.id) }));
       }),
     detail: publicProcedure
-      .input(z.object({ id: z.number(), userId: z.number().optional() }))
-      .query(async ({ input }) => {
+      .input(z.object({ id: z.number() }))
+      .query(async ({ input, ctx }) => {
         const song = await getSongById(input.id);
         if (!song) throw new TRPCError({ code: "NOT_FOUND", message: "歌曲不存在" });
-        const myScore = input.userId ? await getScoreByUserAndSong(input.userId, input.id) : null;
+        const user = await requireRequestUser(ctx);
+        const myScore = await getScoreByUserAndSong(user.id, input.id);
         return { ...song, myScore };
       }),
     upload: adminProcedure
@@ -230,9 +246,9 @@ export const appRouter = router({
         periodId: z.number(),
         scoreValue: z.string(),
         comment: z.string().optional(),
-        userId: z.number(),
       }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        const user = await requireRequestUser(ctx);
         let scoreNumeric: number;
         if (input.scoreValue === "below80") {
           scoreNumeric = 79;
@@ -243,12 +259,12 @@ export const appRouter = router({
           }
           scoreNumeric = num;
         }
-        const existing = await getScoreByUserAndSong(input.userId, input.songId);
+        const existing = await getScoreByUserAndSong(user.id, input.songId);
         if (existing) {
           throw new TRPCError({ code: "CONFLICT", message: "您已经对这首歌评过分了" });
         }
         await submitScore({
-          userId: input.userId,
+          userId: user.id,
           songId: input.songId,
           periodId: input.periodId,
           scoreValue: input.scoreValue,
